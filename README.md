@@ -102,3 +102,7 @@ Spoken words are typed into Claude Code. If you bypass permission prompts, a mis
 `--autosend off` lets you check it first. Audio is transcribed on your own host.
 
 Tests (on the host): `.venv\Scripts\python -m unittest test_speech test_voice`
+
+## License
+
+MIT, see [LICENSE](LICENSE).
