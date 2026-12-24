@@ -13,13 +13,15 @@ import sys
 import threading
 import time
 from ctypes import wintypes
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from winpty import PtyProcess
 
 HERE = Path(__file__).resolve().parent
-RUN = Path.home() / ".claude-voice"
+RUN = Path(os.environ.get("CLAUDEV_RUN") or Path.home() / ".claude-voice")  # tests use their own
 TOKEN = secrets.token_hex(16)
+VERSION = "1.1.0"  # keep in step with $version in claude-voice.ps1
 
 kernel32 = ctypes.windll.kernel32
 kernel32.GetStdHandle.restype = wintypes.HANDLE
@@ -112,8 +114,6 @@ def serve(connection, pty):
                 elif op == "interrupt":
                     with write_lock:
                         pty.write("\x1b")
-                elif op == "event":
-                    broadcast({"kind": msg.get("kind"), "text": msg.get("text", "")})
     except (OSError, ValueError):
         pass
     finally:
@@ -122,26 +122,66 @@ def serve(connection, pty):
                 subscribers.remove(connection)
 
 
-def hook_settings():
-    python = (HERE / ".venv/Scripts/python.exe").as_posix()
-    command = {"type": "command", "command": f'"{python}" "{(HERE / "hook.py").as_posix()}"', "timeout": 10}
-    path = RUN / "hooks.json"
+def describe(data):
+    """The message for the bridge that a hook payload turns into, or None."""
+    event = data.get("hook_event_name")
+    if event == "Stop":
+        return {"kind": "finished", "text": data.get("last_assistant_message") or ""}
+    if event == "Notification":
+        return {"kind": "attention", "text": data.get("message", "")}
+    if event == "PreToolUse":
+        if data.get("tool_name") == "ExitPlanMode":
+            return {"kind": "attention", "text": "A plan is waiting for your approval."}
+        questions = data.get("tool_input", {}).get("questions", [])
+        spoken = [q.get("question", "") + " Options: " +
+                  ", ".join(o.get("label", "") for o in q.get("options", [])) for q in questions]
+        return {"kind": "attention", "text": "A question is on screen. " + " ".join(spoken)}
+    return None
+
+
+class Hook(BaseHTTPRequestHandler):
+    """Claude Code posts hook events here, so nothing has to be started for each one."""
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        allowed = secrets.compare_digest(self.headers.get("Authorization", ""), f"Bearer {TOKEN}")
+        self.send_response(200 if allowed else 403)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        if allowed:
+            try:
+                message = describe(json.loads(body))
+            except ValueError:
+                return
+            if message:
+                broadcast(message)
+
+    def log_message(self, *args):
+        pass  # anything printed here would land in Claude's screen
+
+
+def hook_settings(port):
+    hook = {"type": "http", "url": f"http://127.0.0.1:{port}/", "timeout": 2,
+            "headers": {"Authorization": f"Bearer {TOKEN}"}}
+    path = RUN / f"hooks-{os.getpid()}.json"
     path.write_text(json.dumps({"hooks": {
-        "Stop": [{"hooks": [command]}],
-        "Notification": [{"matcher": "permission_prompt|elicitation_dialog", "hooks": [command]}],
-        "PreToolUse": [{"matcher": "AskUserQuestion|ExitPlanMode", "hooks": [command]}],
+        "Stop": [{"hooks": [hook]}],
+        "Notification": [{"matcher": "permission_prompt|elicitation_dialog", "hooks": [hook]}],
+        "PreToolUse": [{"matcher": "AskUserQuestion|ExitPlanMode", "hooks": [hook]}],
     }}))
-    return str(path)
+    return path
 
 
 def main():
+    print(f"claudev {VERSION}", flush=True)
     RUN.mkdir(exist_ok=True)
     server = socket.create_server(("127.0.0.1", 0))
     env = {k: v for k, v in os.environ.items()
            if k not in ("CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID",
                         "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN")}
-    env["CV_PORT"] = str(server.getsockname()[1])
-    env["CV_TOKEN"] = TOKEN
+    hooks = ThreadingHTTPServer(("127.0.0.1", 0), Hook)
+    threading.Thread(target=hooks.serve_forever, daemon=True).start()
+    settings = hook_settings(hooks.server_address[1])
     claude = shutil.which("claude") or str(Path.home() / ".local/bin/claude.exe")
     size = shutil.get_terminal_size((120, 30))
 
@@ -150,7 +190,7 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace", newline="")
     registry = None
     try:
-        pty = PtyProcess.spawn([claude, "--settings", hook_settings(), *sys.argv[1:]], cwd=os.getcwd(),
+        pty = PtyProcess.spawn([claude, "--settings", str(settings), *sys.argv[1:]], cwd=os.getcwd(),
                                env=env, dimensions=(size.lines, size.columns))
         registry = Registry(server.getsockname()[1])
 
@@ -190,6 +230,7 @@ def main():
     finally:
         if registry:
             registry.path.unlink(missing_ok=True)
+        settings.unlink(missing_ok=True)
         restore_out()
         restore_in()
 

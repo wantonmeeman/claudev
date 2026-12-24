@@ -1,8 +1,7 @@
 import unittest
 
 from bridge import parse_command
-from hook import describe
-from term import clean
+from term import clean, describe
 
 
 class Commands(unittest.TestCase):
@@ -29,11 +28,10 @@ class Safety(unittest.TestCase):
 
 class Hooks(unittest.TestCase):
     def test_payloads(self):
-        self.assertEqual(describe({"hook_event_name": "Stop", "last_assistant_message": "ok"}), ("reply", "ok"))
-        self.assertIsNone(describe({"hook_event_name": "Stop"}))
+        self.assertEqual(describe({"hook_event_name": "Stop"}), {"kind": "finished", "text": ""})
         asked = describe({"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion",
                           "tool_input": {"questions": [{"question": "Which?", "options": [{"label": "A"}]}]}})
-        self.assertIn("Which? Options: A", asked[1])
+        self.assertIn("Which? Options: A", asked["text"])
 
 
 if __name__ == "__main__":

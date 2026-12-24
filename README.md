@@ -2,6 +2,8 @@
 
 Talk to your Claude Code terminal while another tab has focus, and hear the replies.
 
+Both windows print their version when they start (`claudev 1.1.0`, `claude-voice 1.1.0`); they should match.
+
 ## Requirements
 
 - **Host** (runs Claude Code): Windows 10/11, Python 3.12, [Claude Code](https://code.claude.com), OpenSSH Server.
@@ -24,7 +26,7 @@ The speech model (NVIDIA Parakeet, run locally) downloads the first time the voi
     mkdir $HOME\claude-voice
     cd $HOME\claude-voice
     scp user@host:claude-voice/claude-voice.ps1 .
-    Set-Content server.txt "user@host"
+    Set-Content config.json '{ "server": "user@host" }'
     Set-Content claude-voice.bat -Encoding Ascii -Value @(
       '@echo off'
       'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0claude-voice.ps1" %*'
@@ -56,7 +58,7 @@ To start with Windows, put a shortcut to the `.bat` in `shell:startup`.
 - Words are typed into the terminal and submitted, including any half-typed line already there.
 - A reply is read when Claude finishes it, not while it is being written.
 - Tables are read row by row (first 12). Code over 2 lines is skipped. Links and paths are shortened.
-- With reading off nothing is spoken, including prompts, questions and errors. Only the two recording beeps play, and PageUp still reads on request.
+- Toggling says "Reading on" or "Reading off". While off, nothing else is spoken, repeat included, including prompts, questions and errors. Only the two recording beeps play.
 - Answer permission prompts and questions on the keyboard.
 - Voice goes to the terminal you last typed in. Others announce "<folder> has finished".
 
@@ -83,9 +85,26 @@ To start with Windows, put a shortcut to the `.bat` in `shell:startup`.
 | `--talkkey` | `-tk` | ~ | a key or combination, e.g. `Ctrl+1`, `XButton1` (mouse back) |
 | `--repeatkey` | `-rk` | PageUp | same form |
 | `--mutekey` | `-mk` | PageDown | same form |
-| `--server` | `-s` | from server.txt | if the laptop's address changes |
+| `--server` | `-s` | from config.json | if the laptop's address changes |
 
 The game receives the hotkeys too, so choose keys it does not use.
+
+## config.json
+
+Put it next to `claude-voice.ps1` to change the defaults. Flags override it, and updating the script leaves it alone.
+Only include what you want to change.
+
+    {
+      "server": "user@host",
+      "talkkey": "~",
+      "repeatkey": "PageUp",
+      "mutekey": "PageDown",
+      "mode": "hold",
+      "autosend": "on",
+      "unmuted": false,
+      "rate": 5,
+      "volume": 5
+    }
 
 ## Troubleshooting
 

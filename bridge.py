@@ -7,6 +7,7 @@ stdout, one JSON object per line: {"type":"ready"|"heard"|"say"|"alert"|"done"|"
 import base64
 import io
 import json
+import os
 import re
 import socket
 import sys
@@ -19,7 +20,7 @@ import numpy as np
 
 from speech import to_speech
 
-RUN = Path.home() / ".claude-voice"
+RUN = Path(os.environ.get("CLAUDEV_RUN") or Path.home() / ".claude-voice")  # tests use their own
 LONG_AUDIO = 25 * 16000  # Parakeet needs speech split above about this many samples
 
 out_lock = threading.Lock()

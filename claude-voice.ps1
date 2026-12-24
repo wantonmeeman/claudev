@@ -1,7 +1,7 @@
 # Desktop half of claude-voice. Windows PowerShell 5.1, nothing to install.
 # Hold (or tap, with -Mode toggle) the talk key to speak; Claude's reply is read aloud. Your game keeps focus.
 # Flags are parsed by hand because PowerShell has no --long form.
-$server = ""            # user@host; or put it in server.txt next to this script
+$server = ""            # user@host
 $mode = "hold"          # hold: release sends; toggle: press again sends
 $autosend = "on"        # off: words are typed, say "send" to submit
 $talkkey = "~"
@@ -20,6 +20,15 @@ $flags = @{
     "--unmuted" = "unmuted"; "-u" = "unmuted"; "--rate" = "rate"; "-r" = "rate"
     "--volume" = "volume"; "-v" = "volume"; "--localbridge" = "localbridge"; "--testwav" = "testwav"
 }
+# config.json next to this script changes the defaults above; flags override it.
+$configFile = Join-Path $PSScriptRoot "config.json"
+if (Test-Path $configFile) {
+    $settings = "server", "mode", "autosend", "talkkey", "repeatkey", "mutekey", "unmuted", "rate", "volume"
+    foreach ($entry in (Get-Content $configFile -Raw | ConvertFrom-Json).PSObject.Properties) {
+        if ($entry.Name -notin $settings) { throw "Unknown setting '$($entry.Name)' in config.json. Settings: $($settings -join ', ')" }
+        Set-Variable $entry.Name $entry.Value
+    }
+}
 for ($i = 0; $i -lt $args.Count; $i++) {
     $flag = [string]$args[$i]
     $name = $flags[$flag]
@@ -28,9 +37,7 @@ for ($i = 0; $i -lt $args.Count; $i++) {
     if ($i + 1 -ge $args.Count) { throw "$flag needs a value" }
     Set-Variable $name ([string]$args[++$i])
 }
-$serverFile = Join-Path $PSScriptRoot "server.txt"
-if (-not $server -and (Test-Path $serverFile)) { $server = "$(Get-Content $serverFile -TotalCount 1)".Trim() }
-if (-not $server -and -not $localbridge) { throw "No server. Use --server user@host, or save user@host in server.txt next to this script." }
+if (-not $server -and -not $localbridge) { throw "No server. Use --server user@host, or set 'server' in config.json next to this script." }
 if ($mode -notin "hold", "toggle") { throw "--mode takes hold or toggle" }
 if ($autosend -notin "on", "off") { throw "--autosend takes on or off" }
 foreach ($name in "rate", "volume") {
@@ -39,6 +46,7 @@ foreach ($name in "rate", "volume") {
     Set-Variable $name ([int]$value)
 }
 $ErrorActionPreference = "Stop"
+$version = "1.1.0"
 
 Add-Type -AssemblyName System.Speech, System.Windows.Forms
 Add-Type -TypeDefinition @"
@@ -114,8 +122,10 @@ function Get-Binding([string]$text) {
     , $codes
 }
 function Test-Down($binding) {
-    foreach ($code in $binding) { if (([Voice]::GetAsyncKeyState($code) -band 0x8000) -eq 0) { return $false } }
-    $true
+    # The key itself is checked first. Bit 0 means "pressed since the last check", so a quick tap isn't missed.
+    $down = ([Voice]::GetAsyncKeyState($binding[-1]) -band 0x8001) -ne 0
+    for ($i = 0; $i -lt $binding.Count - 1; $i++) { if (([Voice]::GetAsyncKeyState($binding[$i]) -band 0x8000) -eq 0) { $down = $false } }
+    $down
 }
 $talk = Get-Binding $TalkKey; $repeat = Get-Binding $RepeatKey; $mute = Get-Binding $MuteKey
 $reading = [bool]$Unmuted
@@ -151,7 +161,7 @@ $replyDone = $true
 $recording = $false
 $held = New-Object System.Collections.Generic.List[string]   # arrived while you were talking
 $talkWas = $false; $repeatWas = $false; $muteWas = $false
-Write-Host "Connecting..."
+Write-Host "claude-voice $version  Connecting..."
 
 try {
     while ($true) {
@@ -185,8 +195,8 @@ try {
             $talkWas = $down
             if ($pressed -and -not $recording) {
                 $tts.SpeakAsyncCancelAll()   # don't record our own voice
-                # beep first, so the microphone does not record it
-                try { [Console]::Beep(880, 90); [Voice]::StartRecording(); $recording = $true; Write-Host "Listening..." }
+                # mic first, so words spoken during the beep are not lost
+                try { [Voice]::StartRecording(); $recording = $true; [Console]::Beep(880, 90); Write-Host "Listening..." }
                 catch { Write-Host $_ -ForegroundColor Yellow; Say "No microphone." }
             } elseif ($recording -and $(if ($Mode -eq "hold") { -not $down } else { $pressed })) {
                 $recording = $false
@@ -202,16 +212,17 @@ try {
             if ($muteNow -and -not $muteWas) {
                 $reading = -not $reading
                 $tts.SpeakAsyncCancelAll()
-                Write-Host $(if ($reading) { "Reading on." } else { "Reading off." })
-                Say "Reading on."
+                $state = if ($reading) { "Reading on." } else { "Reading off." }
+                Write-Host $state
+                [void]$tts.SpeakAsync($state)   # not Say: "off" must be heard too
             }
             $muteWas = $muteNow
 
             $repeatNow = Test-Down $repeat
-            if ($repeatNow -and -not $repeatWas) { $tts.SpeakAsyncCancelAll(); foreach ($part in $lastReply) { [void]$tts.SpeakAsync($part) } }
+            if ($repeatNow -and -not $repeatWas) { $tts.SpeakAsyncCancelAll(); foreach ($part in $lastReply) { Say $part } }
             $repeatWas = $repeatNow
         }
-        Start-Sleep -Milliseconds 30
+        Start-Sleep -Milliseconds 100
     }
 } finally {
     if ($recording) { [void][Voice]::StopRecording() }
