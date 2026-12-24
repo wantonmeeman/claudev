@@ -1,6 +1,6 @@
 # claudev
 
-Talk to your Claude Code terminal while a game has focus, and hear the replies.
+Talk to your Claude Code terminal while another tab has focus, and hear the replies.
 
 ## Requirements
 
