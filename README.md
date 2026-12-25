@@ -2,12 +2,15 @@
 
 Talk to your Claude Code terminal while another tab has focus, and hear the replies.
 
-Both windows print their version when they start (`claudev 1.1.0`, `claude-voice 1.1.0`); they should match.
+    game PC: claude-voice.ps1  <-- ssh -->  host: bridge.py  <-->  claudev (term.py)  -->  Claude Code
+              keys, mic, voice                  speech-to-text       your normal terminal
+
+Both windows print their version when they start (`claudev 1.3.11`, `claude-voice 1.3.11`); they should match.
 
 ## Requirements
 
 - **Host** (runs Claude Code): Windows 10/11, Python 3.12, [Claude Code](https://code.claude.com), OpenSSH Server.
-- **Client** (where you play): Windows with the built-in PowerShell and `ssh`, a mic and speakers.
+- **Client** (where you play): Windows with the built-in PowerShell and `ssh`, a mic and speakers. Tab switching needs Windows Terminal.
 
 Both can be the same PC only if it can SSH to itself.
 
@@ -60,18 +63,22 @@ To start with Windows, put a shortcut to the `.bat` in `shell:startup`.
 - Tables are read row by row (first 12). Code over 2 lines is skipped. Links and paths are shortened.
 - Toggling says "Reading on" or "Reading off". While off, nothing else is spoken, repeat included, including prompts, questions and errors. Only the two recording beeps play.
 - Answer permission prompts and questions on the keyboard.
-- Voice goes to the terminal you last typed in. Others announce "<folder> has finished".
+- Voice goes to the terminal you last typed in or focused. Others announce "terminal 2, name has finished".
 
 ## Spoken controls
 
+Hesitation sounds ("um", "uh", "er", "ah", "hmm") are removed from what you say; words such as "maybe", "I think", "yeah" and "like" are kept. "You:" in the voice window is exactly what is sent; "Heard:" shows what was said, with removed sounds highlighted in yellow and text deleted by "correction" in red.
+
 | Say | Result |
 |-----|--------|
+| "... correction ..." | drops everything said before "correction"; alone, it cancels |
 | "stop" or "interrupt" | interrupts Claude |
-| "switch to <folder name>" | voice moves to that terminal until you type in any terminal |
+| "switch to two" or "switch to <name>" | voice moves to that terminal until you type in or click another terminal tab |
 | "which terminal am I on" | names the current and open terminals |
-| "command compact" or "slash compact" | sends `/compact` |
+| "slash compact" | sends `/compact` |
 
-"switch to" only switches when the rest is exactly an open terminal's name; anything else goes to Claude.
+Each `claudev` gets a number, shown with its name in the tab title. The name is the folder, or your own:
+`claudev -n build`. "switch to" only switches on an open number or name; anything else goes to Claude.
 
 ## Options
 
@@ -85,6 +92,7 @@ To start with Windows, put a shortcut to the `.bat` in `shell:startup`.
 | `--talkkey` | `-tk` | ~ | a key or combination, e.g. `Ctrl+1`, `XButton1` (mouse back) |
 | `--repeatkey` | `-rk` | PageUp | same form |
 | `--mutekey` | `-mk` | PageDown | same form |
+| `--focus` | `-f` | tab | on "switch to": `tab` selects the Windows Terminal tab and keeps focus on your game, `window` also brings it forward, `off` |
 | `--server` | `-s` | from config.json | if the laptop's address changes |
 
 The game receives the hotkeys too, so choose keys it does not use.
@@ -102,9 +110,18 @@ Only include what you want to change.
       "mode": "hold",
       "autosend": "on",
       "unmuted": false,
+      "focus": "tab",
       "rate": 5,
       "volume": 5
     }
+
+## Known limits
+
+- The focused window also receives the hotkeys, so `~` types a backtick if your terminal has focus.
+- "switch to two" is sometimes heard as "switch the terminal too", which goes to Claude. Names are heard more reliably.
+- The word "correction" always deletes what came before it, even when you meant it as an ordinary word.
+- Switching tabs takes focus from a game for about 15 ms; some games may react. `--focus off` avoids it.
+- A game in exclusive fullscreen may flicker or minimise on a tab switch; borderless is safer.
 
 ## Troubleshooting
 

@@ -2,7 +2,7 @@
 
 Types your speech into a `claudev` terminal and passes its replies back to be read aloud.
 stdin,  one JSON object per line: {"type":"audio","wav":<base64>} | {"type":"text","text":..} | {"type":"interrupt"}
-stdout, one JSON object per line: {"type":"ready"|"heard"|"say"|"alert"|"done"|"error", "text":..}
+stdout, one JSON object per line: {"type":"ready"|"heard"|"say"|"alert"|"focus"|"done"|"error", "text":..}
 """
 import base64
 import io
@@ -26,10 +26,10 @@ LONG_AUDIO = 25 * 16000  # Parakeet needs speech split above about this many sam
 out_lock = threading.Lock()
 
 
-def emit(kind, text=""):
+def emit(kind, text="", **extra):
     with out_lock:
         # ensure_ascii keeps the line safe whatever code page the SSH channel uses
-        sys.stdout.write(json.dumps({"type": kind, "text": text}) + "\n")
+        sys.stdout.write(json.dumps({"type": kind, "text": text, **extra}) + "\n")
         sys.stdout.flush()
 
 
@@ -44,6 +44,31 @@ def flat(text):
     return re.sub(r"[^a-z0-9]", "", text.lower())
 
 
+# Hesitation sounds only. "am", "er" inside words, "uh-huh" and "5 mm" are left alone.
+FILLER = re.compile(r"(?<![\w-])(?:u+m+|u+h+m*|e+r+m*|a+h+|h+m+)(?![\w-])[,.…]*", re.IGNORECASE)
+
+
+def remove_fillers(text):
+    cleaned = FILLER.sub("", text)
+    if cleaned == text:
+        return text
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    cleaned = re.sub(r" (?=[,.;:!?])", "", cleaned).strip(" ,.;:")
+    if not cleaned:
+        return ""
+    end = text.rstrip()[-1] if text.rstrip()[-1] in ".?!" else ""
+    return cleaned[0].upper() + cleaned[1:] + ("" if cleaned[-1] in ".?!" else end)
+
+
+def correct(text):
+    """Drop everything up to the last spoken "correction". Returns (what is left, whether it was said)."""
+    parts = re.split(r"\bcorrection\b", text, flags=re.IGNORECASE)
+    if len(parts) == 1:
+        return text, False
+    rest = parts[-1].lstrip(" ,.;:!?-").strip()
+    return rest[:1].upper() + rest[1:], True
+
+
 def parse_command(text):
     """Spoken controls. Returns (action, argument); ("prompt", text) is anything else."""
     said = text.strip().rstrip(".!?").strip()
@@ -55,10 +80,36 @@ def parse_command(text):
         return "switch", switch.group(1)
     if re.fullmatch(r"(which|what|list) (terminal|session)s?( am i (on|in))?", lower):
         return "list", ""
-    slash = re.fullmatch(r"(?:slash |command )([a-z][\w-]*)[,.]?(?: (.+))?", lower)
+    slash = re.fullmatch(r"slash ([a-z][\w-]*)[,.]?(?: (.+))?", lower)
     if slash:
         return "prompt", "/" + " ".join(p for p in slash.groups() if p)
     return "prompt", text.strip()
+
+
+NUMBERS = {word: n for n, word in enumerate("one two three four five six seven eight nine ten".split(), 1)}
+
+
+def label(link):
+    number = link["info"].get("number")
+    return f"terminal {number}, {link['name']}" if number else link["name"]
+
+
+def find(links, spoken):
+    """Which terminal "switch to <spoken>" means: its number or its name. None if neither."""
+    wanted = flat(spoken)
+    short = re.sub(r"^(terminal|number)", "", wanted)
+    number = NUMBERS.get(short, int(short) if short.isdigit() else None)
+    for path, link in links.items():
+        if wanted == flat(link["name"]) or number and link["info"].get("number") == number:
+            return path
+    return None
+
+
+def as_sent(text):
+    """What to show as "You:": exactly what Claude receives. Voice controls are shown as spoken."""
+    text = correct(text)[0]
+    action, argument = parse_command(text)
+    return argument if action == "prompt" else text
 
 
 class Terminals:
@@ -77,18 +128,14 @@ class Terminals:
                     if path in self.links:
                         self.links[path]["info"] = info
                         continue
-                    sock = socket.create_connection(("127.0.0.1", info["port"]), timeout=2)
+                    sock = socket.create_connection(("127.0.0.1", info["port"]), timeout=0.5)
                     sock.settimeout(None)
-                except ConnectionRefusedError:
+                except (ConnectionRefusedError, TimeoutError):
                     path.unlink(missing_ok=True)  # left behind by a killed terminal
                     continue
                 except (OSError, ValueError, KeyError):
                     continue
-                base = Path(info["cwd"]).name or "home"
-                taken = {link["name"] for link in self.links.values()}
-                name, number = base, 2
-                while name in taken:
-                    name, number = f"{base} {number}", number + 1
+                name = info.get("name") or Path(info["cwd"]).name or "home"
                 self.links[path] = {"sock": sock, "info": info, "name": name}
                 self.send(path, op="subscribe")
                 threading.Thread(target=self.listen, args=(path, sock), daemon=True).start()
@@ -126,7 +173,7 @@ class Terminals:
         with self.lock:
             if path not in self.links:
                 return
-            name, current = self.links[path]["name"], self.target()
+            name, current = label(self.links[path]), self.target()
         text = to_speech(msg.get("text", ""))
         if msg.get("kind") == "attention":
             emit("alert", f"{name} needs you. {text}")
@@ -137,32 +184,39 @@ class Terminals:
         emit("done")
 
     def handle(self, text, autosend=True):
+        text, corrected = correct(text)
         action, argument = parse_command(text)
         if not autosend:  # these words only mean something while text is waiting to be sent
             said = text.strip().rstrip(".!?").lower()
             if said in ("send", "send it"):
                 action = "submit"
-            elif said == "correction":
-                action = "clear"
         self.scan()
         with self.lock:
             path = self.target()
             if path is None:
                 emit("error", "No Claude terminal is open. Start one with claudev.")
                 return
-            names = ", ".join(link["name"] for link in self.links.values())
-            matches = []
+            if corrected and not autosend:
+                self.send(path, op="clear")  # also drop words already typed and waiting
+            if not text:
+                return
+            names = "; ".join(sorted(label(link) for link in self.links.values()))
+            match = None
             if action == "switch":
-                matches = [p for p, link in self.links.items() if flat(argument) == flat(link["name"])]
-                if not matches:  # not a terminal's name, so it was meant for Claude
+                match = find(self.links, argument)
+                if match is None:  # not a terminal, so it was meant for Claude
                     action, argument = "prompt", text.strip()
             if action == "switch":
-                self.pinned = (matches[0], time.time())
-                emit("say", f"Now on {self.links[matches[0]]['name']}.")
+                self.pinned = (match, time.time())
+                link = self.links[match]
+                if link["info"].get("number"):  # the desktop selects the tab with this title
+                    title = f"{link['info'].get('icon', '')} {link['info']['number']}, {link['name']}"
+                    emit("focus", title.strip())
+                emit("say", f"Now on {label(link)}.")
             elif action in ("submit", "clear"):
                 self.send(path, op=action)
             elif action == "list":
-                emit("say", f"You are on {self.links[path]['name']}. Open terminals: {names}.")
+                emit("say", f"You are on {label(self.links[path])}. Open: {names}.")
             else:
                 self.send(path, op="type", text=argument, submit=autosend)
 
@@ -211,13 +265,14 @@ def main():
                     if path:
                         terminals.send(path, op="interrupt")
                 continue
-            text = msg.get("text", "")
+            text = raw = msg.get("text", "")
             if msg["type"] == "audio":
-                text = recognize(samples(msg["wav"]))
+                raw = recognize(samples(msg["wav"]))
+                text = remove_fillers(raw)
             if not text.strip():
-                emit("error", "I didn't catch that.")
+                emit("error", "I didn't catch that.", raw=raw)
                 continue
-            emit("heard", text)
+            emit("heard", as_sent(text), raw=raw)
             terminals.handle(text, msg.get("autosend", True))
         except Exception as error:  # one bad recording must not end the session
             emit("error", f"Bridge error: {error}")

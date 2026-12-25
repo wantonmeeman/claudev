@@ -8,6 +8,7 @@ $talkkey = "~"
 $repeatkey = "PageUp"   # tap: say the last reply again
 $mutekey = "PageDown"   # tap: turn reading replies aloud on and off
 $unmuted = $false       # start with reading on (it starts off)
+$focus = "tab"          # on "switch to": tab (select it, your game keeps focus), window (also bring it forward), off
 $rate = 5               # speech speed, 1-10
 $volume = 5             # 1-10
 $localbridge = ""       # testing: run the bridge on this machine instead of over SSH
@@ -18,12 +19,13 @@ $flags = @{
     "--autosend" = "autosend"; "-a" = "autosend"; "--talkkey" = "talkkey"; "-tk" = "talkkey"
     "--repeatkey" = "repeatkey"; "-rk" = "repeatkey"; "--mutekey" = "mutekey"; "-mk" = "mutekey"
     "--unmuted" = "unmuted"; "-u" = "unmuted"; "--rate" = "rate"; "-r" = "rate"
-    "--volume" = "volume"; "-v" = "volume"; "--localbridge" = "localbridge"; "--testwav" = "testwav"
+    "--volume" = "volume"; "-v" = "volume"; "--focus" = "focus"; "-f" = "focus"
+    "--localbridge" = "localbridge"; "--testwav" = "testwav"
 }
 # config.json next to this script changes the defaults above; flags override it.
 $configFile = Join-Path $PSScriptRoot "config.json"
 if (Test-Path $configFile) {
-    $settings = "server", "mode", "autosend", "talkkey", "repeatkey", "mutekey", "unmuted", "rate", "volume"
+    $settings = "server", "mode", "autosend", "talkkey", "repeatkey", "mutekey", "unmuted", "rate", "volume", "focus"
     foreach ($entry in (Get-Content $configFile -Raw | ConvertFrom-Json).PSObject.Properties) {
         if ($entry.Name -notin $settings) { throw "Unknown setting '$($entry.Name)' in config.json. Settings: $($settings -join ', ')" }
         Set-Variable $entry.Name $entry.Value
@@ -38,6 +40,7 @@ for ($i = 0; $i -lt $args.Count; $i++) {
     Set-Variable $name ([string]$args[++$i])
 }
 if (-not $server -and -not $localbridge) { throw "No server. Use --server user@host, or set 'server' in config.json next to this script." }
+if ($focus -notin "tab", "window", "off") { throw "--focus takes tab, window or off" }
 if ($mode -notin "hold", "toggle") { throw "--mode takes hold or toggle" }
 if ($autosend -notin "on", "off") { throw "--autosend takes on or off" }
 foreach ($name in "rate", "volume") {
@@ -46,7 +49,7 @@ foreach ($name in "rate", "volume") {
     Set-Variable $name ([int]$value)
 }
 $ErrorActionPreference = "Stop"
-$version = "1.1.0"
+$version = "1.3.11"
 
 Add-Type -AssemblyName System.Speech, System.Windows.Forms
 Add-Type -TypeDefinition @"
@@ -56,6 +59,45 @@ using System.Runtime.InteropServices;
 
 public static class Voice {
     [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr window, int command);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int size);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr process);
+    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool attach);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    public static IntPtr FrontWindow() { return GetForegroundWindow(); }
+    static bool IsTerminal(IntPtr window) {
+        var name = new System.Text.StringBuilder(256);
+        GetClassName(window, name, name.Capacity);
+        return name.ToString() == "CASCADIA_HOSTING_WINDOW_CLASS";
+    }
+    // Watches on its own thread, so focus comes back while the tab selection is still running.
+    public static System.Threading.Thread Guard(IntPtr game) {
+        var thread = new System.Threading.Thread(() => GiveBack(game, 800));
+        thread.IsBackground = true;
+        thread.Start();
+        return thread;
+    }
+    // For a short while, hand focus back to the game whenever Windows Terminal takes it.
+    // Input is attached to the terminal's thread, never to the game's.
+    public static void GiveBack(IntPtr game, int milliseconds) {
+        if (game == IntPtr.Zero || IsTerminal(game)) return;   // you were in the terminal: stay there
+        var until = DateTime.UtcNow.AddMilliseconds(milliseconds);
+        while (DateTime.UtcNow < until) {
+            IntPtr front = GetForegroundWindow();
+            if (front != game && (front == IntPtr.Zero || IsTerminal(front))) {
+                uint mine = GetCurrentThreadId();
+                uint theirs = front == IntPtr.Zero ? 0 : GetWindowThreadProcessId(front, IntPtr.Zero);
+                if (theirs != 0) AttachThreadInput(mine, theirs, true);
+                SetForegroundWindow(game);
+                if (theirs != 0) AttachThreadInput(mine, theirs, false);
+                if (IsIconic(game)) ShowWindowAsync(game, 9);
+            }
+            System.Threading.Thread.Sleep(1);
+        }
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     struct Format { public ushort tag, channels; public uint rate, bytesPerSec; public ushort align, bits, extra; }
@@ -150,9 +192,73 @@ $psi.RedirectStandardInput = $true
 $psi.RedirectStandardOutput = $true
 $bridge = [System.Diagnostics.Process]::Start($psi)
 
+# What the mic heard: filler sounds that were not sent in yellow, deleted text in red. Same rules as bridge.py.
+$filler = '(?i)(?<![\w-])((?:u+m+|u+h+m*|e+r+m*|a+h+|h+m+)(?![\w-])[,.]*)'
+function Show-Removed([string]$raw) {
+    # everything up to the last "correction" is deleted, as in bridge.py
+    $deleted = ""
+    if ($raw -match '(?is)^(.*\bcorrection\b[,.;:!?]*)(.*)$') { $deleted = $Matches[1]; $raw = $Matches[2] }
+    $parts = [regex]::Split($raw, $filler)   # odd positions are the fillers
+    if (-not $deleted -and $parts.Count -lt 2) { return }
+    Write-Host "Heard: " -NoNewline -ForegroundColor DarkGray
+    if ($deleted) { Write-Host $deleted -NoNewline -ForegroundColor White -BackgroundColor DarkRed }
+    for ($i = 0; $i -lt $parts.Count; $i++) {
+        if ($i % 2) { Write-Host "[$($parts[$i])]" -NoNewline -ForegroundColor Black -BackgroundColor Yellow }
+        else { Write-Host $parts[$i] -NoNewline -ForegroundColor DarkGray }
+    }
+    Write-Host ""
+}
+
+$waiting = New-Object System.Collections.Generic.List[string]   # typed, not sent yet (--autosend off)
+function Update-Waiting([string]$raw, [string]$text) {
+    if ($autosend -eq "on") { return }
+    if ($raw -match '(?i)\bcorrection\b') {
+        foreach ($old in $waiting) { Write-Host "Deleted: $old" -ForegroundColor White -BackgroundColor DarkRed }
+        $waiting.Clear()
+    }
+    if ($text.Trim().TrimEnd(".!?") -in "send", "send it") { $waiting.Clear() }
+    elseif ($text.Trim()) { $waiting.Add($text) }
+}
+
+# Select the Windows Terminal tab titled like the voice terminal ("2, build"). Runs only on "switch to".
+function Select-Tab([string]$title) {
+    if ($focus -eq "off") { return }
+    $game = [Voice]::FrontWindow()   # selecting a tab pulls Windows Terminal forward
+    try {
+        $auto = [System.Windows.Automation.AutomationElement]
+        $isTerminal = New-Object System.Windows.Automation.PropertyCondition($auto::ClassNameProperty, "CASCADIA_HOSTING_WINDOW_CLASS")
+        $isTab = New-Object System.Windows.Automation.AndCondition(
+            (New-Object System.Windows.Automation.PropertyCondition($auto::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)),
+            (New-Object System.Windows.Automation.PropertyCondition($auto::NameProperty, $title)))
+        foreach ($window in $auto::RootElement.FindAll("Children", $isTerminal)) {
+            $tab = $window.FindFirst("Descendants", $isTab)
+            if (-not $tab) { continue }
+            if ($focus -eq "tab") { [void][Voice]::Guard($game) }
+            $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+            if ($focus -eq "window") {
+                $handle = [IntPtr]$window.Current.NativeWindowHandle
+                if ([Voice]::IsIconic($handle)) { [void][Voice]::ShowWindowAsync($handle, 9) }   # restore
+                [void][Voice]::SetForegroundWindow($handle)
+                # Windows often refuses that from a background window; accessibility focus is allowed to.
+                $window.SetFocus()
+            }
+            return
+        }
+        Write-Host "No Windows Terminal tab titled '$title'." -ForegroundColor Yellow
+    } catch { Write-Host "Could not switch tabs: $_" -ForegroundColor Yellow }
+}
+
 function Send-Bridge($object) {
     $bridge.StandardInput.WriteLine(($object | ConvertTo-Json -Compress))
     $bridge.StandardInput.Flush()
+}
+
+# Load the tab-switching libraries now, so the first "switch to" is not slow.
+if ($focus -ne "off") {
+    try {
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+        [void][System.Windows.Automation.AutomationElement]::RootElement.FindFirst("Children", [System.Windows.Automation.Condition]::TrueCondition)
+    } catch { Write-Host "Tab switching is unavailable: $_" -ForegroundColor Yellow; $focus = "off" }
 }
 
 $pending = $bridge.StandardOutput.ReadLineAsync()
@@ -177,15 +283,16 @@ try {
                     Say "Voice ready."
                     if ($TestWav) { Send-Bridge @{ type = "audio"; wav = [Convert]::ToBase64String([IO.File]::ReadAllBytes($TestWav)) } }
                 }
-                "heard" { Write-Host "You: $($msg.text)" -ForegroundColor Cyan; if ($autosend -eq "off") { Say $msg.text } }   # read back before you send
+                "heard" { Show-Removed $msg.raw; Update-Waiting $msg.raw $msg.text; Write-Host "You: $(if ($msg.text) { $msg.text } else { '(nothing sent)' })" -ForegroundColor Cyan; if ($autosend -eq "off") { Say $msg.text } }   # read back before you send
                 "say" {
                     if ($replyDone) { $lastReply.Clear(); $replyDone = $false }
                     $lastReply.Add($msg.text); Write-Host "Claude: $($msg.text)"
                     if ($recording) { $held.Add($msg.text) } else { Say $msg.text }
                 }
                 "alert" { Write-Host $msg.text -ForegroundColor Magenta; if ($recording) { $held.Add($msg.text) } else { Say $msg.text } }
+                "focus" { Select-Tab $msg.text }
                 "done" { $replyDone = $true; if ($TestWav) { return } }
-                "error" { Write-Host $msg.text -ForegroundColor Yellow; Say $msg.text; if ($TestWav) { return } }
+                "error" { if ($msg.raw) { Show-Removed $msg.raw }; Write-Host $msg.text -ForegroundColor Yellow; Say $msg.text; if ($TestWav) { return } }
             }
         }
 
