@@ -9,7 +9,7 @@ Both windows print their version when they start (`claudev 1.4.0`, `claude-voice
 
 ## Requirements
 
-- **Host** (runs Claude Code): Windows 10/11, Python 3.10 or newer, [Claude Code](https://code.claude.com), OpenSSH Server.
+- **Host** (runs Claude Code): Windows 10/11, Python 3.11 or newer, [Claude Code](https://code.claude.com), OpenSSH Server.
 - **Client** (where you work): Windows with the built-in PowerShell and `ssh`, a mic and speakers. Tab switching needs Windows Terminal.
 
 Both can be the same PC only if it can SSH to itself.

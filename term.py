@@ -3,7 +3,7 @@
 Claude runs in a pseudo-console. Your keystrokes and its output pass straight through, so it behaves
 like plain `claude`. All arguments are handed to Claude; `-n NAME` also names the terminal.
 """
-import ctypes
+import codecs
 import json
 import os
 import secrets
@@ -12,22 +12,31 @@ import socket
 import sys
 import threading
 import time
-from ctypes import wintypes
 from pathlib import Path
 
-from winpty import PtyProcess
-
 import hooks
-from terminals import RUN
+from terminals import RUN, private_dir
 from titles import Titles
+
+WINDOWS = sys.platform == "win32"
+if WINDOWS:
+    import ctypes
+    from ctypes import wintypes
+
+    from winpty import PtyProcess
+
+    kernel32 = ctypes.windll.kernel32
+    kernel32.GetStdHandle.restype = wintypes.HANDLE
+else:
+    import termios
+    import tty
+
+    from ptyprocess import PtyProcessUnicode as PtyProcess  # same interface as pywinpty's
 
 HERE = Path(__file__).resolve().parent
 TOKEN = secrets.token_hex(16)
 ICON = "\u2733"  # the mark Claude Code puts in its own tab title
 VERSION = "1.4.0"  # keep in step with $version in claude-voice.ps1
-
-kernel32 = ctypes.windll.kernel32
-kernel32.GetStdHandle.restype = wintypes.HANDLE
 
 write_lock = threading.Lock()  # keeps a spoken prompt from interleaving with typing
 subscribers = []
@@ -35,7 +44,7 @@ subscribers_lock = threading.Lock()
 
 
 def console_mode(std_id, change):
-    """Apply change(mode) to a console handle; return a function that restores it."""
+    """Apply change(mode) to a Windows console handle; return a function that restores it."""
     handle = wintypes.HANDLE(kernel32.GetStdHandle(std_id))
     old = wintypes.DWORD()
     if not kernel32.GetConsoleMode(handle, ctypes.byref(old)):
@@ -44,8 +53,26 @@ def console_mode(std_id, change):
     return lambda: kernel32.SetConsoleMode(handle, old.value)
 
 
+def raw_terminal():
+    """Stop your terminal handling keys and output itself; return a function that undoes that."""
+    if WINDOWS:
+        restore_in = console_mode(-10, lambda mode: 0x0200 | 0x0080)  # raw VT input, no quick edit
+        restore_out = console_mode(-11, lambda mode: mode | 0x0001 | 0x0004 | 0x0008)
+        return lambda: (restore_out(), restore_in())
+    if not sys.stdin.isatty():
+        return lambda: None
+    old = termios.tcgetattr(sys.stdin)
+    tty.setraw(sys.stdin)
+    return lambda: termios.tcsetattr(sys.stdin, termios.TCSADRAIN, old)
+
+
 def read_keys():
     """Yield raw terminal input (VT sequences, Ctrl+C as \\x03)."""
+    if not WINDOWS:
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        while data := os.read(sys.stdin.fileno(), 4096):
+            yield decoder.decode(data)
+        return
     handle = wintypes.HANDLE(kernel32.GetStdHandle(-10))
     buffer = ctypes.create_unicode_buffer(4096)
     count = wintypes.DWORD()
@@ -187,7 +214,7 @@ def follow_resizes(pty, size):
 
 
 def main():
-    RUN.mkdir(exist_ok=True)
+    private_dir(RUN)
     args = sys.argv[1:]
     name = session_name(args)
     number = free_number()
@@ -200,7 +227,7 @@ def main():
                         "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN")}
     settings = RUN / f"hooks-{os.getpid()}.json"
     hooks.write_settings(settings, hooks.start_server(TOKEN, broadcast), TOKEN)
-    claude = shutil.which("claude") or str(Path.home() / ".local/bin/claude.exe")
+    claude = shutil.which("claude") or str(Path.home() / ".local/bin" / ("claude.exe" if WINDOWS else "claude"))
     env["CLAUDE_CODE_DISABLE_TERMINAL_TITLE"] = "1"  # the tab title is ours
     size = shutil.get_terminal_size((120, 30))
 
@@ -210,8 +237,7 @@ def main():
         print("Voice can type here, but replies will NOT be read: the background session you are attaching to "
               "was not started by claudev.\nFor spoken replies, end it (/stop) and use: claudev --resume", flush=True)
         time.sleep(4)
-    restore_in = console_mode(-10, lambda mode: 0x0200 | 0x0080)  # raw VT input, no quick edit
-    restore_out = console_mode(-11, lambda mode: mode | 0x0001 | 0x0004 | 0x0008)
+    restore = raw_terminal()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace", newline="")
     registry = None
     try:
@@ -239,8 +265,7 @@ def main():
         settings.unlink(missing_ok=True)
         sys.stdout.write("\x1b[?1004l")
         sys.stdout.flush()
-        restore_out()
-        restore_in()
+        restore()
 
 
 if __name__ == "__main__":

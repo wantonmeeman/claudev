@@ -1,7 +1,7 @@
 # Host setup: virtual environment, dependencies, and the `claudev` command.
 $ErrorActionPreference = "Stop"
 py -3 -m venv "$PSScriptRoot\.venv"
-if ($LASTEXITCODE) { throw "Python 3.10 or newer is required (https://python.org)" }
+if ($LASTEXITCODE) { throw "Python 3.11 or newer is required (https://python.org)" }
 & "$PSScriptRoot\.venv\Scripts\python.exe" -m pip install -r "$PSScriptRoot\requirements.txt"
 if ($LASTEXITCODE) { throw "pip install failed" }
 $bin = "$HOME\.local\bin"   # Claude Code's own folder, normally on PATH

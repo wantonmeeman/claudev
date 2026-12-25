@@ -13,6 +13,13 @@ from speech import to_speech
 # Each claudev leaves a small file here saying how to reach it. Tests point this somewhere else.
 RUN = Path(os.environ.get("CLAUDEV_RUN") or Path.home() / ".claude-voice")
 
+
+def private_dir(path):
+    """The files in here hold the tokens that let a program type into your terminal: keep them yours."""
+    path.mkdir(mode=0o700, exist_ok=True)
+    path.chmod(0o700)  # no effect on Windows, where your home folder is already private
+
+
 def flat(text):
     return re.sub(r"[^a-z0-9]", "", text.lower())
 

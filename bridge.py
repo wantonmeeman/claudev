@@ -15,7 +15,7 @@ import wave
 import numpy as np
 
 from commands import as_sent, heard_parts, remove_fillers
-from terminals import RUN, Terminals
+from terminals import RUN, Terminals, private_dir
 
 LONG_AUDIO = 25 * 16000  # Parakeet needs speech split above about this many samples
 
@@ -86,7 +86,7 @@ def watch(terminals):
 
 def main():
     sys.stdin.reconfigure(encoding="utf-8-sig")  # PowerShell may prefix a byte order mark
-    RUN.mkdir(exist_ok=True)
+    private_dir(RUN)
     recognize = load_recognizer()
     terminals = Terminals(emit)
     terminals.scan()
