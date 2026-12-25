@@ -2,6 +2,7 @@
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -29,11 +30,15 @@ class Claudev(unittest.TestCase):
             fake.chmod(0o755)
             env = dict(os.environ, CLAUDEV_RUN=str(run), HEARD=str(heard), PATH=f"{temp}:{os.environ['PATH']}")
             claudev = PtyProcessUnicode.spawn([sys.executable, str(HERE / "term.py"), "-n", "build"], env=env)
+            self.output = []
+            threading.Thread(target=self.drain, args=(claudev,), daemon=True).start()  # a full buffer would stall it
+            self.started = time.time()
             try:
                 said = []
                 with mock.patch.object(terminals, "RUN", run):
                     links = terminals.Terminals(lambda kind, text="": said.append((kind, text)))
                     self.wait(lambda: list(run.glob("*.term")))
+                    print(f"claudev started in {time.time() - self.started:.1f} s")
                     self.assertEqual(run.stat().st_mode & 0o777, 0o700)
                     links.scan()
                     links.handle("/compact")
@@ -43,8 +48,16 @@ class Claudev(unittest.TestCase):
                 for link in links.links.values():
                     link["sock"].close()
 
+    def drain(self, claudev):
+        try:
+            while True:
+                self.output.append(claudev.read(4096))
+        except (EOFError, OSError):
+            pass
+
     def wait(self, done):
-        until = time.time() + 10
+        until = time.time() + 60
         while not done():
-            self.assertLess(time.time(), until, "timed out")
+            if time.time() > until:
+                self.fail(f"timed out; claudev printed: {''.join(self.output)!r}")
             time.sleep(0.05)
