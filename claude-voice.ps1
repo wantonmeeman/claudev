@@ -39,7 +39,13 @@ for ($i = 0; $i -lt $args.Count; $i++) {
     if ($i + 1 -ge $args.Count) { throw "$flag needs a value" }
     Set-Variable $name ([string]$args[++$i])
 }
-if (-not $server -and -not $localbridge) { throw "No server. Use --server user@host, or set 'server' in config.json next to this script." }
+# With no server, run everything on this computer if it was installed here.
+if (-not $server -and -not $localbridge) {
+    if (-not ((Test-Path (Join-Path $PSScriptRoot "bridge.py")) -and (Test-Path (Join-Path $PSScriptRoot ".venv\Scripts\python.exe")))) {
+        throw "No server. Use --server user@host, or run install.ps1 here to use this computer."
+    }
+    $localbridge = $PSScriptRoot
+}
 if ($focus -notin "tab", "window", "off") { throw "--focus takes tab, window or off" }
 if ($mode -notin "hold", "toggle") { throw "--mode takes hold or toggle" }
 if ($autosend -notin "on", "off") { throw "--autosend takes on or off" }
@@ -49,7 +55,7 @@ foreach ($name in "rate", "volume") {
     Set-Variable $name ([int]$value)
 }
 $ErrorActionPreference = "Stop"
-$version = "1.4.0"
+$version = "1.5.0"
 
 Add-Type -AssemblyName System.Speech, System.Windows.Forms
 Add-Type -TypeDefinition @"
@@ -183,9 +189,12 @@ if ($LocalBridge) {
     $psi.FileName = Join-Path $LocalBridge ".venv\Scripts\python.exe"
     $psi.Arguments = "-u `"$(Join-Path $LocalBridge 'bridge.py')`""
 } else {
-    $remote = ".\claude-voice"   # relative to the SSH login folder
+    # Paths are relative to the SSH login folder. A Linux or macOS host answers uname; Windows does not.
+    $system = "$(cmd /c "ssh -T $Server uname 2>nul")".Trim()
+    $remote = if ($system -in "Linux", "Darwin") { "claude-voice/.venv/bin/python -u claude-voice/bridge.py" }
+              else { ".\claude-voice\.venv\Scripts\python.exe -u .\claude-voice\bridge.py" }
     $psi.FileName = "ssh"
-    $psi.Arguments = "-T -o ServerAliveInterval=15 $Server $remote\.venv\Scripts\python.exe -u $remote\bridge.py"
+    $psi.Arguments = "-T -o ServerAliveInterval=15 $Server $remote"
 }
 $psi.UseShellExecute = $false
 $psi.RedirectStandardInput = $true
@@ -263,7 +272,7 @@ $replyDone = $true
 $recording = $false
 $held = New-Object System.Collections.Generic.List[string]   # arrived while you were talking
 $talkWas = $false; $repeatWas = $false; $muteWas = $false
-Write-Host "claude-voice $version  Connecting..."
+Write-Host "claude-voice $version  Connecting... (the first run downloads the speech model)"
 
 try {
     while ($true) {

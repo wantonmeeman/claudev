@@ -1,0 +1,5 @@
+sounddevice>=0.5,<1
+pynput>=1.7,<2; sys_platform == "darwin"
+# Linux installs pynput separately (install.sh), without its evdev dependency, which needs a compiler.
+python-xlib>=0.33; sys_platform == "linux"
+six; sys_platform == "linux"
