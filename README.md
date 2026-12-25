@@ -5,11 +5,11 @@ Talk to your Claude Code terminal while another tab has focus, and hear the repl
     your PC: claude-voice.ps1  <-- ssh -->  host: bridge.py  <-->  claudev (term.py)  -->  Claude Code
               keys, mic, voice                  speech-to-text       your normal terminal
 
-Both windows print their version when they start (`claudev 1.3.11`, `claude-voice 1.3.11`); they should match.
+Both windows print their version when they start (`claudev 1.4.0`, `claude-voice 1.4.0`); they should match.
 
 ## Requirements
 
-- **Host** (runs Claude Code): Windows 10/11, Python 3.12, [Claude Code](https://code.claude.com), OpenSSH Server.
+- **Host** (runs Claude Code): Windows 10/11, Python 3.10 or newer, [Claude Code](https://code.claude.com), OpenSSH Server.
 - **Client** (where you work): Windows with the built-in PowerShell and `ssh`, a mic and speakers. Tab switching needs Windows Terminal.
 
 Both can be the same PC only if it can SSH to itself.
@@ -117,6 +117,7 @@ Only include what you want to change.
 
 ## Known limits
 
+- Replies from `claudev attach` are not read: the background session was not started by `claudev`. Use `claudev --resume`.
 - The focused window also receives the hotkeys, so `~` types a backtick if your terminal has focus.
 - "switch to two" is sometimes heard as "switch the terminal too", which goes to Claude. Names are heard more reliably.
 - The word "correction" always deletes what came before it, even when you meant it as an ordinary word.
@@ -137,7 +138,19 @@ Only include what you want to change.
 Spoken words are typed into Claude Code. If you bypass permission prompts, a mis-heard request runs without asking.
 `--autosend off` lets you check it first. Audio is transcribed on your own host.
 
-Tests (on the host): `.venv\Scripts\python -m unittest test_speech test_voice`
+## Code layout
+
+| File | Job |
+|------|-----|
+| `claude-voice.ps1` | desktop: hotkeys, microphone, voice, tab switching |
+| `bridge.py` | host: speech-to-text and the link to the desktop |
+| `commands.py` | what spoken words mean |
+| `terminals.py` | which terminal you are talking to |
+| `speech.py` | turns Markdown into something worth hearing |
+| `term.py` | the `claudev` command: Claude in a pseudo-console |
+| `hooks.py`, `titles.py` | replies from Claude, and the tab title |
+
+Tests (on the host): `.venv\Scripts\python -m unittest discover -s tests -t .`
 
 ## License
 

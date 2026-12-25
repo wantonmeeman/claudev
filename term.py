@@ -6,7 +6,6 @@ like plain `claude`. All arguments are handed to Claude; `-n NAME` also names th
 import ctypes
 import json
 import os
-import re
 import secrets
 import shutil
 import socket
@@ -14,16 +13,18 @@ import sys
 import threading
 import time
 from ctypes import wintypes
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from winpty import PtyProcess
 
+import hooks
+from terminals import RUN
+from titles import Titles
+
 HERE = Path(__file__).resolve().parent
-RUN = Path(os.environ.get("CLAUDEV_RUN") or Path.home() / ".claude-voice")  # tests use their own
 TOKEN = secrets.token_hex(16)
 ICON = "\u2733"  # the mark Claude Code puts in its own tab title
-VERSION = "1.3.11"  # keep in step with $version in claude-voice.ps1
+VERSION = "1.4.0"  # keep in step with $version in claude-voice.ps1
 
 kernel32 = ctypes.windll.kernel32
 kernel32.GetStdHandle.restype = wintypes.HANDLE
@@ -50,9 +51,6 @@ def read_keys():
     count = wintypes.DWORD()
     while kernel32.ReadConsoleW(handle, buffer, 4096, ctypes.byref(count), None):
         yield buffer[:count.value]
-
-
-TITLE = re.compile(r"\x1b\][012];[^\x07\x1b]*(?:\x07|\x1b\\)")  # "set the window title" sequences
 
 
 def session_name(args):
@@ -84,10 +82,10 @@ def free_number():
 
 
 class Registry:
-    def __init__(self, port, number, name):
+    def __init__(self, port, number, name, attached):
         self.path = RUN / f"{os.getpid()}.term"
         self.info = {"port": port, "token": TOKEN, "cwd": os.getcwd(), "typed": time.time(),
-                     "number": number, "name": name, "icon": ICON}
+                     "number": number, "name": name, "icon": ICON, "attached": attached}
         self.save()
 
     def save(self):
@@ -156,54 +154,36 @@ def serve(connection, pty):
                 subscribers.remove(connection)
 
 
-def describe(data):
-    """The message for the bridge that a hook payload turns into, or None."""
-    event = data.get("hook_event_name")
-    if event == "Stop":
-        return {"kind": "finished", "text": data.get("last_assistant_message") or ""}
-    if event == "Notification":
-        return {"kind": "attention", "text": data.get("message", "")}
-    if event == "PreToolUse":
-        if data.get("tool_name") == "ExitPlanMode":
-            return {"kind": "attention", "text": "A plan is waiting for your approval."}
-        questions = data.get("tool_input", {}).get("questions", [])
-        spoken = [q.get("question", "") + " Options: " +
-                  ", ".join(o.get("label", "") for o in q.get("options", [])) for q in questions]
-        return {"kind": "attention", "text": "A question is on screen. " + " ".join(spoken)}
-    return None
+def accept(server, pty):
+    while True:
+        connection, _ = server.accept()
+        threading.Thread(target=serve, args=(connection, pty), daemon=True).start()
 
 
-class Hook(BaseHTTPRequestHandler):
-    """Claude Code posts hook events here, so nothing has to be started for each one."""
+def forward_keys(pty, registry):
+    """Pass your typing to Claude, and note that this is the terminal you are using."""
+    for data in read_keys():
+        try:
+            with write_lock:
+                pty.write(data)
+        except (EOFError, OSError):
+            return  # Claude has exited
+        if "\x1b[I" in data:  # this tab just got focus
+            registry.typed(now=True)
+        elif not data.startswith("\x1b"):  # other reports from the terminal are not you
+            registry.typed()
 
-    def do_POST(self):
-        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-        allowed = secrets.compare_digest(self.headers.get("Authorization", ""), f"Bearer {TOKEN}")
-        self.send_response(200 if allowed else 403)
-        self.send_header("Content-Length", "0")
-        self.end_headers()
-        if allowed:
+
+def follow_resizes(pty, size):
+    while True:
+        time.sleep(0.5)
+        now = shutil.get_terminal_size((120, 30))
+        if now != size:
             try:
-                message = describe(json.loads(body))
-            except ValueError:
+                pty.setwinsize(now.lines, now.columns)
+            except (EOFError, OSError):
                 return
-            if message:
-                broadcast(message)
-
-    def log_message(self, *args):
-        pass  # anything printed here would land in Claude's screen
-
-
-def hook_settings(port):
-    hook = {"type": "http", "url": f"http://127.0.0.1:{port}/", "timeout": 2,
-            "headers": {"Authorization": f"Bearer {TOKEN}"}}
-    path = RUN / f"hooks-{os.getpid()}.json"
-    path.write_text(json.dumps({"hooks": {
-        "Stop": [{"hooks": [hook]}],
-        "Notification": [{"matcher": "permission_prompt|elicitation_dialog", "hooks": [hook]}],
-        "PreToolUse": [{"matcher": "AskUserQuestion|ExitPlanMode", "hooks": [hook]}],
-    }}))
-    return path
+            size = now
 
 
 def main():
@@ -218,13 +198,18 @@ def main():
     env = {k: v for k, v in os.environ.items()
            if k not in ("CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID",
                         "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN")}
-    hooks = ThreadingHTTPServer(("127.0.0.1", 0), Hook)
-    threading.Thread(target=hooks.serve_forever, daemon=True).start()
-    settings = hook_settings(hooks.server_address[1])
+    settings = RUN / f"hooks-{os.getpid()}.json"
+    hooks.write_settings(settings, hooks.start_server(TOKEN, broadcast), TOKEN)
     claude = shutil.which("claude") or str(Path.home() / ".local/bin/claude.exe")
     env["CLAUDE_CODE_DISABLE_TERMINAL_TITLE"] = "1"  # the tab title is ours
     size = shutil.get_terminal_size((120, 30))
 
+    titles = Titles(title)
+    attached = args[:1] == ["attach"]
+    if attached:
+        print("Voice can type here, but replies will NOT be read: the background session you are attaching to "
+              "was not started by claudev.\nFor spoken replies, end it (/stop) and use: claudev --resume", flush=True)
+        time.sleep(4)
     restore_in = console_mode(-10, lambda mode: 0x0200 | 0x0080)  # raw VT input, no quick edit
     restore_out = console_mode(-11, lambda mode: mode | 0x0001 | 0x0004 | 0x0008)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace", newline="")
@@ -232,48 +217,19 @@ def main():
     try:
         pty = PtyProcess.spawn([claude, "--settings", str(settings), *args], cwd=os.getcwd(),
                                env=env, dimensions=(size.lines, size.columns))
-        registry = Registry(server.getsockname()[1], number, name)
+        registry = Registry(server.getsockname()[1], number, name, attached)
         sys.stdout.write(title + "\x1b[?1004h")  # ask the terminal to report focus
 
-        def accept():
-            while True:
-                connection, _ = server.accept()
-                threading.Thread(target=serve, args=(connection, pty), daemon=True).start()
-
-        def keyboard():
-            for data in read_keys():
-                try:
-                    with write_lock:
-                        pty.write(data)
-                except (EOFError, OSError):
-                    return  # Claude has exited
-                if "\x1b[I" in data:  # this tab just got focus
-                    registry.typed(now=True)
-                elif not data.startswith("\x1b"):  # other reports from the terminal are not you
-                    registry.typed()
-
-        def resize():
-            last = size
-            while True:
-                time.sleep(0.5)
-                now = shutil.get_terminal_size((120, 30))
-                if now != last:
-                    try:
-                        pty.setwinsize(now.lines, now.columns)
-                    except (EOFError, OSError):
-                        return
-                    last = now
-
-        for target in (accept, keyboard, resize):
-            threading.Thread(target=target, daemon=True).start()
+        background = ((accept, (server, pty)), (forward_keys, (pty, registry)), (follow_resizes, (pty, size)))
+        for target, arguments in background:
+            threading.Thread(target=target, args=arguments, daemon=True).start()
 
         while True:
             try:
                 data = pty.read(65536)
             except EOFError:
                 break
-            data, renamed = TITLE.subn("", data)  # the pseudo-console sets titles of its own
-            sys.stdout.write(data + title if renamed else data)
+            sys.stdout.write(titles.filter(data))
             sys.stdout.flush()
         pty.wait()
         return pty.exitstatus or 0

@@ -44,7 +44,7 @@ def _table(header, rows):
     out = [f"Table, {len(rows)} row{'s' * (len(rows) != 1)}. Columns: {', '.join(header)}."]
     for row in rows[:MAX_ROWS]:
         first = row[0] if row else ""
-        rest = [f"{h}: {v}" for h, v in zip(header[1:], row[1:]) if v]
+        rest = [f"{h}: {v}" for h, v in zip(header[1:], row[1:], strict=False) if v]
         out.append(_sentence(f"{first}. " + "; ".join(rest) if rest else first))
     if len(rows) > MAX_ROWS:
         out.append(f"{len(rows) - MAX_ROWS} more rows are on screen.")

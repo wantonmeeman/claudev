@@ -1,7 +1,10 @@
 import unittest
 
-from bridge import as_sent, correct, find, parse_command, remove_fillers
-from term import clean, describe, session_name
+from commands import as_sent, correct, heard_parts, parse_command, remove_fillers
+from hooks import describe
+from term import clean, session_name
+from terminals import find
+from titles import Titles
 
 
 class Commands(unittest.TestCase):
@@ -39,7 +42,7 @@ class Identifiers(unittest.TestCase):
     links = {"a": {"name": "home", "info": {"number": 1}}, "b": {"name": "my build", "info": {"number": 2}}}
 
     def test_number_or_name(self):
-        for spoken in ("two", "2", "terminal two", "number 2", "My Build"):
+        for spoken in ("two", "2", "terminal two", "number 2", "My Build", "terminal my build"):
             self.assertEqual(find(self.links, spoken), "b", spoken)
         for spoken in ("three", "main branch", "terminal"):
             self.assertIsNone(find(self.links, spoken), spoken)
@@ -76,6 +79,24 @@ class Shown(unittest.TestCase):
         self.assertEqual(as_sent("Slash compact."), "/compact")
         self.assertEqual(as_sent("Delete that, correction."), "")
         self.assertEqual(as_sent("Stop."), "Stop.")
+
+
+class TabTitle(unittest.TestCase):
+    def test_claude_titles_are_replaced_even_when_split(self):
+        titles = Titles("<ours>")
+        titles.put_back = float("inf")  # no periodic refresh in this test
+        self.assertEqual(titles.filter("a\x1b]0;Local mod"), "a")
+        self.assertEqual(titles.filter("el usage\x07b"), "b<ours>")
+        self.assertEqual(titles.filter("c\x1b]2;x\x1b"), "c")
+        self.assertEqual(titles.filter("\\d"), "d<ours>")
+        self.assertEqual(titles.filter("\x1b[31mred"), "\x1b[31mred")
+
+
+class Highlighting(unittest.TestCase):
+    def test_removed_pieces_are_marked(self):
+        self.assertEqual(heard_parts("No. Correction, open the uh log."),
+                         [["No. Correction,", "deleted"], [" open the ", ""], ["uh", "filler"], [" log.", ""]])
+        self.assertEqual(heard_parts("Open the log."), [])
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
-# Desktop half of claude-voice. Windows PowerShell 5.1, nothing to install.
-# Hold (or tap, with -Mode toggle) the talk key to speak; Claude's reply is read aloud. Your game keeps focus.
+# Desktop half of claudev voice. Windows PowerShell 5.1, nothing to install.
+# Hold (or tap, with --mode toggle) the talk key to speak; Claude's reply is read aloud. Focus stays where it is.
 # Flags are parsed by hand because PowerShell has no --long form.
 $server = ""            # user@host
 $mode = "hold"          # hold: release sends; toggle: press again sends
@@ -8,7 +8,7 @@ $talkkey = "~"
 $repeatkey = "PageUp"   # tap: say the last reply again
 $mutekey = "PageDown"   # tap: turn reading replies aloud on and off
 $unmuted = $false       # start with reading on (it starts off)
-$focus = "tab"          # on "switch to": tab (select it, your game keeps focus), window (also bring it forward), off
+$focus = "tab"          # on "switch to": tab (select it, focus stays where it is), window (also bring it forward), off
 $rate = 5               # speech speed, 1-10
 $volume = 5             # 1-10
 $localbridge = ""       # testing: run the bridge on this machine instead of over SSH
@@ -49,7 +49,7 @@ foreach ($name in "rate", "volume") {
     Set-Variable $name ([int]$value)
 }
 $ErrorActionPreference = "Stop"
-$version = "1.3.11"
+$version = "1.4.0"
 
 Add-Type -AssemblyName System.Speech, System.Windows.Forms
 Add-Type -TypeDefinition @"
@@ -74,26 +74,26 @@ public static class Voice {
         return name.ToString() == "CASCADIA_HOSTING_WINDOW_CLASS";
     }
     // Watches on its own thread, so focus comes back while the tab selection is still running.
-    public static System.Threading.Thread Guard(IntPtr game) {
-        var thread = new System.Threading.Thread(() => GiveBack(game, 800));
+    public static System.Threading.Thread Guard(IntPtr app) {
+        var thread = new System.Threading.Thread(() => GiveBack(app, 800));
         thread.IsBackground = true;
         thread.Start();
         return thread;
     }
-    // For a short while, hand focus back to the game whenever Windows Terminal takes it.
-    // Input is attached to the terminal's thread, never to the game's.
-    public static void GiveBack(IntPtr game, int milliseconds) {
-        if (game == IntPtr.Zero || IsTerminal(game)) return;   // you were in the terminal: stay there
+    // For a short while, hand focus back to your application whenever Windows Terminal takes it.
+    // Input is attached to the terminal's thread, never to your application's.
+    public static void GiveBack(IntPtr app, int milliseconds) {
+        if (app == IntPtr.Zero || IsTerminal(app)) return;   // you were in the terminal: stay there
         var until = DateTime.UtcNow.AddMilliseconds(milliseconds);
         while (DateTime.UtcNow < until) {
             IntPtr front = GetForegroundWindow();
-            if (front != game && (front == IntPtr.Zero || IsTerminal(front))) {
+            if (front != app && (front == IntPtr.Zero || IsTerminal(front))) {
                 uint mine = GetCurrentThreadId();
                 uint theirs = front == IntPtr.Zero ? 0 : GetWindowThreadProcessId(front, IntPtr.Zero);
                 if (theirs != 0) AttachThreadInput(mine, theirs, true);
-                SetForegroundWindow(game);
+                SetForegroundWindow(app);
                 if (theirs != 0) AttachThreadInput(mine, theirs, false);
-                if (IsIconic(game)) ShowWindowAsync(game, 9);
+                if (IsIconic(app)) ShowWindowAsync(app, 9);
             }
             System.Threading.Thread.Sleep(1);
         }
@@ -192,19 +192,15 @@ $psi.RedirectStandardInput = $true
 $psi.RedirectStandardOutput = $true
 $bridge = [System.Diagnostics.Process]::Start($psi)
 
-# What the mic heard: filler sounds that were not sent in yellow, deleted text in red. Same rules as bridge.py.
-$filler = '(?i)(?<![\w-])((?:u+m+|u+h+m*|e+r+m*|a+h+|h+m+)(?![\w-])[,.]*)'
-function Show-Removed([string]$raw) {
-    # everything up to the last "correction" is deleted, as in bridge.py
-    $deleted = ""
-    if ($raw -match '(?is)^(.*\bcorrection\b[,.;:!?]*)(.*)$') { $deleted = $Matches[1]; $raw = $Matches[2] }
-    $parts = [regex]::Split($raw, $filler)   # odd positions are the fillers
-    if (-not $deleted -and $parts.Count -lt 2) { return }
+# What the mic heard, with filler sounds in yellow and text deleted by "correction" in red.
+function Show-Heard($parts) {
+    if (-not $parts) { return }
     Write-Host "Heard: " -NoNewline -ForegroundColor DarkGray
-    if ($deleted) { Write-Host $deleted -NoNewline -ForegroundColor White -BackgroundColor DarkRed }
-    for ($i = 0; $i -lt $parts.Count; $i++) {
-        if ($i % 2) { Write-Host "[$($parts[$i])]" -NoNewline -ForegroundColor Black -BackgroundColor Yellow }
-        else { Write-Host $parts[$i] -NoNewline -ForegroundColor DarkGray }
+    foreach ($part in $parts) {
+        $text, $kind = $part
+        if ($kind -eq "deleted") { Write-Host $text -NoNewline -ForegroundColor White -BackgroundColor DarkRed }
+        elseif ($kind -eq "filler") { Write-Host "[$text]" -NoNewline -ForegroundColor Black -BackgroundColor Yellow }
+        else { Write-Host $text -NoNewline -ForegroundColor DarkGray }
     }
     Write-Host ""
 }
@@ -223,7 +219,7 @@ function Update-Waiting([string]$raw, [string]$text) {
 # Select the Windows Terminal tab titled like the voice terminal ("2, build"). Runs only on "switch to".
 function Select-Tab([string]$title) {
     if ($focus -eq "off") { return }
-    $game = [Voice]::FrontWindow()   # selecting a tab pulls Windows Terminal forward
+    $app = [Voice]::FrontWindow()   # selecting a tab pulls Windows Terminal forward
     try {
         $auto = [System.Windows.Automation.AutomationElement]
         $isTerminal = New-Object System.Windows.Automation.PropertyCondition($auto::ClassNameProperty, "CASCADIA_HOSTING_WINDOW_CLASS")
@@ -233,7 +229,7 @@ function Select-Tab([string]$title) {
         foreach ($window in $auto::RootElement.FindAll("Children", $isTerminal)) {
             $tab = $window.FindFirst("Descendants", $isTab)
             if (-not $tab) { continue }
-            if ($focus -eq "tab") { [void][Voice]::Guard($game) }
+            if ($focus -eq "tab") { [void][Voice]::Guard($app) }
             $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
             if ($focus -eq "window") {
                 $handle = [IntPtr]$window.Current.NativeWindowHandle
@@ -283,7 +279,12 @@ try {
                     Say "Voice ready."
                     if ($TestWav) { Send-Bridge @{ type = "audio"; wav = [Convert]::ToBase64String([IO.File]::ReadAllBytes($TestWav)) } }
                 }
-                "heard" { Show-Removed $msg.raw; Update-Waiting $msg.raw $msg.text; Write-Host "You: $(if ($msg.text) { $msg.text } else { '(nothing sent)' })" -ForegroundColor Cyan; if ($autosend -eq "off") { Say $msg.text } }   # read back before you send
+                "heard" {
+                    Show-Heard $msg.parts
+                    Update-Waiting $msg.raw $msg.text
+                    Write-Host "You: $(if ($msg.text) { $msg.text } else { '(nothing sent)' })" -ForegroundColor Cyan
+                    if ($autosend -eq "off") { Say $msg.text }   # read back before you send
+                }
                 "say" {
                     if ($replyDone) { $lastReply.Clear(); $replyDone = $false }
                     $lastReply.Add($msg.text); Write-Host "Claude: $($msg.text)"
@@ -292,7 +293,12 @@ try {
                 "alert" { Write-Host $msg.text -ForegroundColor Magenta; if ($recording) { $held.Add($msg.text) } else { Say $msg.text } }
                 "focus" { Select-Tab $msg.text }
                 "done" { $replyDone = $true; if ($TestWav) { return } }
-                "error" { if ($msg.raw) { Show-Removed $msg.raw }; Write-Host $msg.text -ForegroundColor Yellow; Say $msg.text; if ($TestWav) { return } }
+                "error" {
+                    Show-Heard $msg.parts
+                    Write-Host $msg.text -ForegroundColor Yellow
+                    Say $msg.text
+                    if ($TestWav) { return }
+                }
             }
         }
 
