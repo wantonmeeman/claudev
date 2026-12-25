@@ -35,7 +35,7 @@ def parse_command(text):
     switch = re.fullmatch(r"switch to (?:the )?(.+?)(?: terminal| session)?", lower)
     if switch and len(switch.group(1).split()) <= 4:
         return "switch", switch.group(1)
-    if re.fullmatch(r"(which|what|list) (terminal|session)s?( am i (on|in))?", lower):
+    if re.fullmatch(r"(terminal|session) status", lower):
         return "list", ""
     slash = re.fullmatch(r"slash ([a-z][\w-]*)[,.]?(?: (.+))?", lower)
     if slash:
