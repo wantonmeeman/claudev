@@ -1,8 +1,15 @@
 """Claude Code hooks: how replies, questions and permission prompts reach claudev."""
 import json
 import secrets
+import socketserver
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class LocalServer(ThreadingHTTPServer):
+    def server_bind(self):
+        # HTTPServer also looks up this computer's network name, which we never use and which can take 30 s on a Mac.
+        socketserver.TCPServer.server_bind(self)
 
 
 def describe(data):
@@ -43,7 +50,7 @@ def start_server(token, on_message):
         def log_message(self, *args):
             pass  # anything printed here would land in Claude's screen
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Hook)
+    server = LocalServer(("127.0.0.1", 0), Hook)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server.server_address[1]
 
