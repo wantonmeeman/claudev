@@ -51,8 +51,11 @@ def keys_of(binding):
 
 def key_name(key):
     """The name of a pynput key, with left and right modifiers treated alike."""
-    if getattr(key, "char", None):
-        return "`" if key.char == "~" else key.char.lower()
+    char = getattr(key, "char", None)
+    if char:
+        if char < " ":  # some systems report Ctrl+V as the control character
+            char = chr(ord(char) + 96)
+        return "`" if char == "~" else char.lower()
     name = getattr(key, "name", "")
     return name.removesuffix("_l").removesuffix("_r").removesuffix("_gr")
 

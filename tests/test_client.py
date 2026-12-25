@@ -1,7 +1,7 @@
 import unittest
 from unittest import mock
 
-from client import Client, keys_of, remote_command, settings
+from client import Client, key_name, keys_of, remote_command, settings
 
 
 class Client_(unittest.TestCase):
@@ -19,6 +19,10 @@ class Client_(unittest.TestCase):
     def test_bindings(self):
         self.assertEqual(keys_of("Ctrl+PageUp"), {"ctrl", "page_up"})
         self.assertEqual(keys_of("~"), {"`"})
+
+    def test_key_names(self):
+        for char, name in (("~", "`"), ("V", "v"), ("\x16", "v")):
+            self.assertEqual(key_name(mock.Mock(char=char)), name)
 
     def test_remote_command_follows_the_host(self):
         self.assertIn(".venv/bin/python", remote_command("Linux\n"))

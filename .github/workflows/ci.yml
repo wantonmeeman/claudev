@@ -1,0 +1,32 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.11", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -r requirements.txt ruff
+      - run: ruff check .
+      - run: python -m unittest discover -s tests -t . -v
+      - name: Check the PowerShell scripts parse
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          foreach ($file in "claude-voice.ps1", "install.ps1") {
+              $errors = $null
+              [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$null, [ref]$errors)
+              if ($errors) { $errors; exit 1 }
+          }
+      - name: Check the shell installer parses
+        if: runner.os != 'Windows'
+        run: sh -n install.sh

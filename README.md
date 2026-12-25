@@ -1,49 +1,65 @@
 # claudev
 
-Talk to your Claude Code terminal while another tab has focus, and hear the replies.
+Talk to Claude Code and hear its replies while another application has focus, even when Claude Code is running on a different computer.
 
-    your PC: claude-voice.ps1  <-- ssh -->  host: bridge.py  <-->  claudev (term.py)  -->  Claude Code
-              keys, mic, voice                  speech-to-text       your normal terminal
+- **Your words go into the session you type in.** No second chat window.
+- **Speech stays on your computers.** Transcription runs on the machine that runs Claude Code.
+- **One computer or two.** Over SSH, the microphone, keys and voice stay on the PC you are using.
 
-Both windows print their version when they start (`claudev 1.4.0`, `claude-voice 1.4.0`); they should match.
+    one computer:   claude-voice  <-->  claudev  -->  Claude Code
+    two computers:  claude-voice  <-- ssh -->  claudev  -->  Claude Code
 
-## Requirements
+## Platforms
 
-- **Host** (runs Claude Code): Windows 10/11, Python 3.11 or newer, [Claude Code](https://code.claude.com), OpenSSH Server.
-- **Client** (where you work): Windows with the built-in PowerShell and `ssh`, a mic and speakers. Tab switching needs Windows Terminal.
+| | Run Claude Code (`claudev`) | Talk from (`claude-voice`) |
+|---|---|---|
+| Windows 10/11 | yes | yes |
+| Linux | yes | X11 only, not Wayland. Not yet tried with a real microphone |
+| macOS | not yet tried on a Mac | not yet tried on a Mac |
 
-Both can be the same PC only if it can SSH to itself.
+Any client in the table can talk to any host. Switching terminal tabs by voice is Windows only.
 
-## Host setup
+## Quick start: one computer
 
-Clone into a folder called `claude-voice` in your home folder (the client expects that path):
+You need Python 3.11 or newer, git and [Claude Code](https://code.claude.com).
+
+Windows (PowerShell):
 
     cd $HOME
     git clone https://github.com/wantonmeeman/claudev.git claude-voice
     powershell -ExecutionPolicy Bypass -File .\claude-voice\install.ps1
 
-The speech model (NVIDIA Parakeet, run locally) downloads the first time the voice client connects.
+Linux and macOS:
 
-## Client setup
+    cd ~
+    git clone https://github.com/wantonmeeman/claudev.git claude-voice
+    sh claude-voice/install.sh
 
-    mkdir $HOME\claude-voice
-    cd $HOME\claude-voice
-    scp user@host:claude-voice/claude-voice.ps1 .
-    Set-Content config.json '{ "server": "user@host" }'
-    Set-Content claude-voice.bat -Encoding Ascii -Value @(
-      '@echo off'
-      'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0claude-voice.ps1" %*'
-      'pause'
-    )
+The installer adds two commands:
 
-## Starting it each time
+1. Run `claudev` in a terminal instead of `claude`. It takes the same arguments (`claudev --resume`), except `--settings`.
+2. Run `claude-voice` in a second terminal. Wait for "Ready"; the first run downloads the speech model.
+3. Hold `~`, speak, release. Tap PageDown to have replies read aloud.
 
-1. SSH into the host and run `claudev` instead of `claude`. It takes the same arguments (`claudev --resume`), except `--settings`.
-2. On the client, double-click `claude-voice.bat`.
-3. Wait for "Ready". Reading aloud starts off; tap PageDown to turn it on.
+Keep the folder named `claude-voice` in your home folder: two-computer use expects it there.
 
-To pass flags, add them before `%*` in the `.bat`, for example `-m toggle -v 7`.
-To start with Windows, put a shortcut to the `.bat` in `shell:startup`.
+## Two computers
+
+On the **host** (runs Claude Code), set up an SSH server and install as above (on Linux or macOS, `sh claude-voice/install.sh host`).
+
+On the **client** (where you work), you need `ssh` with key-based login to the host.
+
+- **Windows client:** copy one script, nothing to install.
+
+        mkdir $HOME\claude-voice
+        cd $HOME\claude-voice
+        scp user@host:claude-voice/claude-voice.ps1 .
+        Set-Content config.json '{ "server": "user@host" }'
+        powershell -ExecutionPolicy Bypass -File .\claude-voice.ps1
+
+- **Linux or macOS client:** clone as above, run `sh claude-voice/install.sh client`, then `claude-voice --server user@host`.
+
+Both ends print their version when they start; they should match.
 
 ## Hotkeys (work while a full-screen application has focus)
 
@@ -81,6 +97,8 @@ Each `claudev` gets a number, shown with its name in the tab title. The name is 
 `claudev -n build`. "switch to" only switches on an open number or name; anything else goes to Claude.
 
 ## Options
+
+On Linux and macOS, `--focus` does nothing and keys can't be mouse buttons.
 
 | Flag | Short | Default | Meaning |
 |------|-------|---------|---------|
@@ -126,6 +144,8 @@ Only include what you want to change.
 
 ## Troubleshooting
 
+Run the check first: `.venv\Scripts\python doctor.py` on Windows, `.venv/bin/python doctor.py` elsewhere.
+
 | Problem | Fix |
 |---------|-----|
 | "No Claude terminal is open" | start Claude with `claudev` |
@@ -142,7 +162,9 @@ Spoken words are typed into Claude Code. If you bypass permission prompts, a mis
 
 | File | Job |
 |------|-----|
-| `claude-voice.ps1` | desktop: hotkeys, microphone, voice, tab switching |
+| `claude-voice.ps1` | Windows desktop: hotkeys, microphone, voice, tab switching |
+| `client.py` | Linux and macOS desktop: hotkeys, microphone, voice |
+| `doctor.py` | checks what is needed and missing |
 | `bridge.py` | host: speech-to-text and the link to the desktop |
 | `commands.py` | what spoken words mean |
 | `terminals.py` | which terminal you are talking to |
@@ -150,7 +172,7 @@ Spoken words are typed into Claude Code. If you bypass permission prompts, a mis
 | `term.py` | the `claudev` command: Claude in a pseudo-console |
 | `hooks.py`, `titles.py` | replies from Claude, and the tab title |
 
-Tests (on the host): `.venv\Scripts\python -m unittest discover -s tests -t .`
+Tests: `.venv\Scripts\python -m unittest discover -s tests -t .` (`.venv/bin/python` on Linux and macOS)
 
 ## License
 
