@@ -281,7 +281,7 @@ def main():
         listener = keyboard.Listener(on_press=lambda key: client.press(key_name(key)),
                                      on_release=lambda key: client.release(key_name(key)))
         listener.start()
-    print(f"claude-voice {VERSION}  Connecting... (the first run downloads the speech model)")
+    print(f"claude-voice {VERSION}  Connecting...")
     try:
         for line in bridge.stdout:
             try:

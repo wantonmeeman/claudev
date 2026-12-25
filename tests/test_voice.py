@@ -10,7 +10,7 @@ from titles import Titles
 class Commands(unittest.TestCase):
     def test_spoken_controls(self):
         self.assertEqual(parse_command("Switch to the My Project terminal."), ("switch", "my project"))
-        self.assertEqual(parse_command("Which terminal am I on?"), ("list", ""))
+        self.assertEqual(parse_command("Terminal status."), ("list", ""))
         self.assertEqual(parse_command("Slash compact."), ("prompt", "/compact"))
         self.assertEqual(parse_command("Command line tools are missing.")[1], "Command line tools are missing.")
         self.assertEqual(parse_command("Slash model, opus."), ("prompt", "/model opus"))

@@ -90,7 +90,7 @@ Hesitation sounds ("um", "uh", "er", "ah", "hmm") are removed from what you say;
 | "... correction ..." | drops everything said before "correction"; alone, it cancels |
 | "stop" or "interrupt" | interrupts Claude |
 | "switch to two" or "switch to <name>" | voice moves to that terminal until you type in or click another terminal tab |
-| "which terminal am I on" | names the current and open terminals |
+| "terminal status" | names the current and open terminals |
 | "slash compact" | sends `/compact` |
 
 Each `claudev` gets a number, shown with its name in the tab title. The name is the folder, or your own:

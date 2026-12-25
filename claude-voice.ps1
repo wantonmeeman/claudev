@@ -272,7 +272,7 @@ $replyDone = $true
 $recording = $false
 $held = New-Object System.Collections.Generic.List[string]   # arrived while you were talking
 $talkWas = $false; $repeatWas = $false; $muteWas = $false
-Write-Host "claude-voice $version  Connecting... (the first run downloads the speech model)"
+Write-Host "claude-voice $version  Connecting..."
 
 try {
     while ($true) {
