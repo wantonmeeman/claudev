@@ -2,7 +2,7 @@
 
 Talk to your Claude Code terminal while another tab has focus, and hear the replies.
 
-    game PC: claude-voice.ps1  <-- ssh -->  host: bridge.py  <-->  claudev (term.py)  -->  Claude Code
+    your PC: claude-voice.ps1  <-- ssh -->  host: bridge.py  <-->  claudev (term.py)  -->  Claude Code
               keys, mic, voice                  speech-to-text       your normal terminal
 
 Both windows print their version when they start (`claudev 1.3.11`, `claude-voice 1.3.11`); they should match.
@@ -10,7 +10,7 @@ Both windows print their version when they start (`claudev 1.3.11`, `claude-voic
 ## Requirements
 
 - **Host** (runs Claude Code): Windows 10/11, Python 3.12, [Claude Code](https://code.claude.com), OpenSSH Server.
-- **Client** (where you play): Windows with the built-in PowerShell and `ssh`, a mic and speakers. Tab switching needs Windows Terminal.
+- **Client** (where you work): Windows with the built-in PowerShell and `ssh`, a mic and speakers. Tab switching needs Windows Terminal.
 
 Both can be the same PC only if it can SSH to itself.
 
@@ -45,7 +45,7 @@ The speech model (NVIDIA Parakeet, run locally) downloads the first time the voi
 To pass flags, add them before `%*` in the `.bat`, for example `-m toggle -v 7`.
 To start with Windows, put a shortcut to the `.bat` in `shell:startup`.
 
-## Hotkeys (work while the game has focus)
+## Hotkeys (work while a full-screen application has focus)
 
 | Key | Action |
 |-----|--------|
@@ -92,10 +92,10 @@ Each `claudev` gets a number, shown with its name in the tab title. The name is 
 | `--talkkey` | `-tk` | ~ | a key or combination, e.g. `Ctrl+1`, `XButton1` (mouse back) |
 | `--repeatkey` | `-rk` | PageUp | same form |
 | `--mutekey` | `-mk` | PageDown | same form |
-| `--focus` | `-f` | tab | on "switch to": `tab` selects the Windows Terminal tab and keeps focus on your game, `window` also brings it forward, `off` |
+| `--focus` | `-f` | tab | on "switch to": `tab` selects the Windows Terminal tab and keeps focus on your application, `window` also brings it forward, `off` |
 | `--server` | `-s` | from config.json | if the laptop's address changes |
 
-The game receives the hotkeys too, so choose keys it does not use.
+The application in front receives the hotkeys too, so choose keys it does not use.
 
 ## config.json
 
@@ -120,15 +120,15 @@ Only include what you want to change.
 - The focused window also receives the hotkeys, so `~` types a backtick if your terminal has focus.
 - "switch to two" is sometimes heard as "switch the terminal too", which goes to Claude. Names are heard more reliably.
 - The word "correction" always deletes what came before it, even when you meant it as an ordinary word.
-- Switching tabs takes focus from a game for about 15 ms; some games may react. `--focus off` avoids it.
-- A game in exclusive fullscreen may flicker or minimise on a tab switch; borderless is safer.
+- Switching tabs takes focus from a full-screen application for about 15 ms; some may react. `--focus off` avoids it.
+- An application in exclusive fullscreen may flicker or minimise on a tab switch; borderless is safer.
 
 ## Troubleshooting
 
 | Problem | Fix |
 |---------|-----|
 | "No Claude terminal is open" | start Claude with `claudev` |
-| Keys do nothing in the game | the game runs as administrator: run the script as administrator |
+| Keys do nothing in the full-screen application | it runs as administrator: run the script as administrator |
 | "No microphone" | set a default recording device in Windows |
 | "Voice connection lost" | check SSH to the laptop, then run the script again |
 
