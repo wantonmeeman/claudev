@@ -1,5 +1,6 @@
 //! Keys, microphone, voice and terminal tabs on Windows. Nothing to install.
 use super::options::Focus;
+use crate::wav;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND as ComWindow;
 use windows::Win32::Media::Speech::{ISpVoice, SPF_ASYNC, SPF_IS_NOT_XML, SPF_PURGEBEFORESPEAK, SpVoice};
@@ -13,7 +14,6 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::{BSTR, HSTRING, PCWSTR};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::Media::Audio::*;
-use windows_sys::Win32::System::Diagnostics::Debug::Beep;
 use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VkKeyScanW};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -140,6 +140,21 @@ impl Recording {
         self.buffer.truncate(self.header.dwBytesRecorded as usize);
         self.buffer
     }
+}
+
+// --- beeps ----------------------------------------------------------------------------------
+
+/// A short tone as a WAV file. The silence first gives sleeping speakers time to wake, which the
+/// system's Beep does not, so it could go unheard.
+fn tone(pitch: u32) -> Vec<u8> {
+    let (lead, length) = (16_000 * 60 / 1000, 16_000 * 90 / 1000);
+    let pcm: Vec<u8> = (0..lead + length).flat_map(|i| {
+        let at = i.saturating_sub(lead) as f64;
+        let fade = (at.min((lead + length - i) as f64) / 80.0).min(1.0); // 5 ms, so it does not click
+        let value = (std::f64::consts::TAU * f64::from(pitch) * at / 16_000.0).sin() * fade * 9000.0;
+        (value as i16).to_le_bytes()
+    }).collect();
+    wav::from_pcm(&pcm)
 }
 
 // --- terminal tabs --------------------------------------------------------------------------
@@ -279,8 +294,9 @@ impl super::Desktop for Desktop {
     }
 
     fn beep(&mut self, pitch: u32) {
-        // SAFETY: just a sound
-        unsafe { Beep(pitch, 90) };
+        let sound = tone(pitch);
+        // SAFETY: the WAV stays in memory until PlaySound returns (it is synchronous)
+        unsafe { PlaySoundW(sound.as_ptr().cast(), std::ptr::null_mut(), SND_MEMORY | SND_SYNC | SND_NODEFAULT) };
     }
 
     fn select_tab(&mut self, title: &str, focus: Focus) {
