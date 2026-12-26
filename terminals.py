@@ -10,6 +10,8 @@ from pathlib import Path
 from commands import correct, parse_command
 from speech import to_speech
 
+VERSION = "1.5.0"  # keep in step with $version in claude-voice.ps1
+
 # Each claudev leaves a small file here saying how to reach it. Tests point this somewhere else.
 RUN = Path(os.environ.get("CLAUDEV_RUN") or Path.home() / ".claude-voice")
 

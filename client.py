@@ -14,7 +14,8 @@ import threading
 import wave
 from pathlib import Path
 
-VERSION = "1.5.0"  # keep in step with term.py and claude-voice.ps1
+from terminals import VERSION
+
 HERE = Path(__file__).resolve().parent
 RATE = 16000
 LONGEST = 120 * RATE * 2  # bytes: two minutes
@@ -74,6 +75,11 @@ def bridge_command(server):
         return [sys.executable, "-u", str(HERE / "bridge.py")]
     system = subprocess.run(["ssh", "-T", server, "uname"], capture_output=True, text=True).stdout
     return ["ssh", "-T", "-o", "ServerAliveInterval=15", server, remote_command(system)]
+
+
+def newer(theirs, ours=VERSION):
+    """Is the host's version ahead of ours? A host too old to say is not."""
+    return bool(theirs) and tuple(map(int, theirs.split("."))) > tuple(map(int, ours.split(".")))
 
 
 class Speaker:
@@ -234,6 +240,8 @@ class Client:
                 print(f"Ready. {how} {self.options.talkkey} to talk. Reading is {'on' if self.reading else 'off'}. "
                       "Ctrl+C quits.")
                 self.say("Voice ready.")
+                if newer(message.get("version")):
+                    print(f'The host has a newer version ({message["version"]}). Update with: git -C "{HERE}" pull')
                 if self.options.testwav:
                     self.send_audio(Path(self.options.testwav).read_bytes())
             elif kind == "heard":

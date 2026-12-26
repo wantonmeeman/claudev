@@ -59,7 +59,7 @@ On the **client** (where you work), you need `ssh` with key-based login to the h
 
 - **Linux or macOS client:** clone as above, run `sh claude-voice/install.sh client`, then `claude-voice --server user@host`.
 
-Both ends print their version when they start; they should match.
+Both ends print their version when they start. If the host is ahead, the client says so and shows the command that updates it.
 
 ## Hotkeys (work while a full-screen application has focus)
 

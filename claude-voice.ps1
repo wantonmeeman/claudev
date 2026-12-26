@@ -286,6 +286,11 @@ try {
                     $how = if ($Mode -eq "hold") { "Hold $TalkKey to talk" } else { "Press $TalkKey to start, again to send" }
                     Write-Host "Ready. $how, $RepeatKey to repeat, $MuteKey to turn reading on and off. Reading is $(if ($reading) { 'on' } else { 'off' }). Ctrl+C quits."
                     Say "Voice ready."
+                    # A host too old to send its version is not newer.
+                    if ($server -and $msg.version -and [version]$msg.version -gt [version]$version) {
+                        Write-Host "The host has a newer version ($($msg.version)). Update with:" -ForegroundColor Yellow
+                        Write-Host "  scp ${server}:claude-voice/claude-voice.ps1 `"$PSCommandPath`""
+                    }
                     if ($TestWav) { Send-Bridge @{ type = "audio"; wav = [Convert]::ToBase64String([IO.File]::ReadAllBytes($TestWav)) } }
                 }
                 "heard" {

@@ -15,7 +15,7 @@ import wave
 import numpy as np
 
 from commands import as_sent, heard_parts, remove_fillers
-from terminals import RUN, Terminals, private_dir
+from terminals import RUN, VERSION, Terminals, private_dir
 
 LONG_AUDIO = 25 * 16000  # Parakeet needs speech split above about this many samples
 
@@ -91,7 +91,7 @@ def main():
     terminals = Terminals(emit)
     terminals.scan()
     threading.Thread(target=watch, args=(terminals,), daemon=True).start()
-    emit("ready")
+    emit("ready", version=VERSION)
     serve(recognize, terminals)
 
 

@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 import hooks
-from terminals import RUN, private_dir
+from terminals import RUN, VERSION, private_dir
 from titles import Titles
 
 WINDOWS = sys.platform == "win32"
@@ -36,7 +36,6 @@ else:
 HERE = Path(__file__).resolve().parent
 TOKEN = secrets.token_hex(16)
 ICON = "\u2733"  # the mark Claude Code puts in its own tab title
-VERSION = "1.5.0"  # keep in step with $version in claude-voice.ps1
 
 write_lock = threading.Lock()  # keeps a spoken prompt from interleaving with typing
 subscribers = []

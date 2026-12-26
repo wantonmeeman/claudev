@@ -1,7 +1,9 @@
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from client import Client, key_name, keys_of, remote_command, settings
+from client import Client, key_name, keys_of, newer, remote_command, settings
+from terminals import VERSION
 
 
 class Client_(unittest.TestCase):
@@ -19,6 +21,15 @@ class Client_(unittest.TestCase):
     def test_bindings(self):
         self.assertEqual(keys_of("Ctrl+PageUp"), {"ctrl", "page_up"})
         self.assertEqual(keys_of("~"), {"`"})
+
+    def test_newer_host(self):
+        self.assertTrue(newer("1.10.0", "1.9.0"))
+        for theirs in ("1.9.0", "1.8.5", None):
+            self.assertFalse(newer(theirs, "1.9.0"), theirs)
+
+    def test_windows_client_has_the_same_version(self):
+        script = (Path(__file__).parent.parent / "claude-voice.ps1").read_text(encoding="utf-8")
+        self.assertIn(f'$version = "{VERSION}"', script)
 
     def test_key_names(self):
         for char, name in (("~", "`"), ("V", "v"), ("\x16", "v")):
