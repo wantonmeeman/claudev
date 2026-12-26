@@ -143,9 +143,51 @@ jobs:
           $said
           if ($said -notmatch "First-time setup: downloading" -or $said -notmatch "You:.*files") { exit 1 }
 
+  # Two different systems: a Mac talking to Linux. Only an Intel Mac runner can run a Linux container.
+  mac-to-linux:
+    needs: build
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloads
+          merge-multiple: true
+      - name: A Linux computer, installed with the installer
+        run: |
+          brew install colima docker
+          colima start --cpu 4 --memory 8
+          ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/id_ed25519
+          docker run -d --name linux -p 2222:22 -v "$PWD:/repo:ro" ubuntu:24.04 sleep infinity
+          docker cp ~/.ssh/id_ed25519.pub linux:/tmp/key.pub
+          docker exec linux bash -euc '
+            apt-get update -q >/dev/null
+            apt-get install -q -y openssh-server libasound2t64 python3 python3-ptyprocess ca-certificates >/dev/null
+            cp -r /repo /root/src && cd /root/src
+            CLAUDEV_SETUP=host CLAUDEV_FROM=/root/src/downloads sh get.sh
+            mkdir -p /root/.ssh /run/sshd && cp /tmp/key.pub /root/.ssh/authorized_keys
+            chmod 700 /root/.ssh && chmod 600 /root/.ssh/authorized_keys
+            echo "PermitRootLogin yes" >> /etc/ssh/sshd_config
+            echo "PasswordAuthentication yes" >> /etc/ssh/sshd_config
+            echo "root:correct-horse-battery" | chpasswd
+            /usr/sbin/sshd'
+          docker exec -d linux python3 /root/src/tests/fake_host.py /root/claude-voice/bin/claudev /root/heard
+          sleep 5
+          ssh-keyscan -p 2222 localhost >> ~/.ssh/known_hosts
+      - name: The Mac talks to it
+        run: |
+          cargo build --release --bin claude-voice
+          say -o spoken.wav --data-format=LEI16@16000 "Please list the files in this folder."
+          client=target/release/claude-voice
+          $client --server ssh://root@localhost:2222 --testwav spoken.wav | tee key.txt
+          grep -q "Claude: I heard you." key.txt
+          docker exec linux grep -qi files /root/heard
+          mv ~/.ssh/id_ed25519 ~/.ssh/unused
+          sh tests/password_login.sh $client ssh://root@localhost:2222 correct-horse-battery spoken.wav linux
+
   publish:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: try
+    needs: [try, mac-to-linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write

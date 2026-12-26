@@ -68,25 +68,41 @@ if ($setup -eq "one") {
     $server = $env:CLAUDEV_SERVER
     if (-not $server) { $server = Read-Host "Address of the computer running Claude (user@host)" }
     if ($server -notmatch '^[A-Za-z0-9@._:-]+$') { throw "That does not look like user@host. Run the installer again." }
+    $hostSystem = $env:CLAUDEV_HOST
+    if (-not $hostSystem -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+        $hostSystem = switch (Read-Host "What does that computer run? 1) Windows 2) Linux 3) Mac [1]") { "2" { "linux" } "3" { "mac" } default { "windows" } }
+    }
+    if (-not $hostSystem) { $hostSystem = "windows" }
+    if ($hostSystem -notin "windows", "linux", "mac") { throw "CLAUDEV_HOST is windows, linux or mac" }
+    $remote = if ($hostSystem -eq "windows") { ".\claude-voice\bin\claude-voice.exe doctor host" }
+              else { "claude-voice/bin/claude-voice doctor host" }
     $file = "$HOME\claude-voice\config.json"
     $config = if (Test-Path $file) { Get-Content $file -Raw | ConvertFrom-Json } else { New-Object PSObject }
     $config | Add-Member -NotePropertyName server -NotePropertyValue $server -Force   # other settings stay
+    $config | Add-Member -NotePropertyName host -NotePropertyValue $hostSystem -Force
     [IO.File]::WriteAllText($file, ($config | ConvertTo-Json))
     Write-Host "Checking SSH to $server..."
     # cmd, so that ssh writing to stderr is not treated as a PowerShell error
-    $system = "$(cmd /c "ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new $server uname 2>nul")".Trim()
-    if ($LASTEXITCODE -ne 255) {
+    $problem = "$(cmd /c "ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new $server exit 2>&1")"
+    if (-not $LASTEXITCODE) {
         Write-Host "  ok      SSH works without a password"
-        $remote = if ($system -in "Linux", "Darwin") { "claude-voice/bin/claude-voice doctor host" }
-                  else { ".\claude-voice\bin\claude-voice.exe doctor host" }
         cmd /c "ssh -o BatchMode=yes $server $remote"
         if ($LASTEXITCODE) { Write-Host "  Fix what is MISSING on $server. If claudev is not there yet, run this installer on it and choose 2." }
-    } else {
-        Write-Host "  SSH could not log in without a password. Set up a key once:"
+    } elseif ($problem -match "Permission denied") {
+        Write-Host "  ok      $server answers, and wants a password. That works: claude-voice asks for it when it starts."
+        Write-Host "  To stop being asked, set up a key once:"
         Write-Host "      ssh-keygen -t ed25519      (press Enter at each question; skip if you have a key)"
         Write-Host "  then add the line in $HOME\.ssh\id_ed25519.pub to the other computer:"
-        Write-Host "      Linux or macOS:  type `$HOME\.ssh\id_ed25519.pub | ssh $server `"cat >> .ssh/authorized_keys`""
-        Write-Host "      Windows: https://learn.microsoft.com/windows-server/administration/openssh/openssh_keymanagement"
+        if ($hostSystem -eq "windows") { Write-Host "      https://learn.microsoft.com/windows-server/administration/openssh/openssh_keymanagement" }
+        else { Write-Host "      type `$HOME\.ssh\id_ed25519.pub | ssh $server `"cat >> .ssh/authorized_keys`"" }
+        if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+            Write-Host "  Checking the other computer (your password is needed once):"
+            ssh $server $remote
+            if ($LASTEXITCODE) { Write-Host "  If claudev is not there yet, run this installer on $server and choose 2." }
+        }
+    } else {
+        Write-Host "  Could not reach $server`: $problem"
+        Write-Host "  Check the address and that its SSH server is on, then run claude-voice."
     }
     Write-Host ""
     Write-Host "Next: start claudev on $server, then open a new terminal here and run claude-voice."

@@ -232,27 +232,37 @@ fn update_command() -> &'static str {
     }
 }
 
-/// How to start the bridge on the host, given what `uname` printed there (nothing on Windows).
-/// Paths are relative to the SSH login folder.
+/// How to start the bridge on the host: `system` is "linux", "mac", "windows", or what `uname` printed
+/// there (nothing on Windows). Paths are relative to the SSH login folder.
 fn remote_command(system: &str) -> &'static str {
-    if ["Linux", "Darwin"].contains(&system.trim()) {
+    if ["linux", "mac", "Linux", "Darwin"].contains(&system.trim()) {
         "claude-voice/bin/claude-voice bridge"
     } else {
         r".\claude-voice\bin\claude-voice.exe bridge"
     }
 }
 
-fn start_bridge(server: &str) -> Result<Child, String> {
+fn start_bridge(server: &str, host: &str) -> Result<Child, String> {
     let mut command = if server.is_empty() {
         let mut command = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
         command.arg("bridge"); // no server: everything on this computer
         command
     } else {
-        let uname = Command::new("ssh").args(["-T", server, "uname"]).stderr(Stdio::null()).output()
-            .map_err(|e| format!("cannot run ssh: {e}"))?;
+        // ssh asks for a password itself, on the terminal; its errors are left visible too
+        println!("Connecting to {server} over SSH. If it asks for a password, type it here.");
+        let system = if host.is_empty() {
+            let uname = Command::new("ssh").args(["-T", server, "uname"]).stderr(Stdio::piped()).output()
+                .map_err(|e| format!("cannot run ssh: {e}"))?;
+            if uname.status.code() == Some(255) {
+                // 255 is ssh's own failure; a Windows host merely has no uname
+                return Err(format!("SSH to {server} failed: {}", String::from_utf8_lossy(&uname.stderr).trim()));
+            }
+            String::from_utf8_lossy(&uname.stdout).into_owned()
+        } else {
+            host.to_string()
+        };
         let mut command = Command::new("ssh");
-        command.args(["-T", "-o", "ServerAliveInterval=15", server,
-                      remote_command(&String::from_utf8_lossy(&uname.stdout))]);
+        command.args(["-T", "-o", "ServerAliveInterval=15", server, remote_command(&system)]);
         command
     };
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().map_err(|e| format!("cannot start the bridge: {e}"))
@@ -278,7 +288,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         None => Some(system::Keys::new([&options.talk_key, &options.mute_key, &options.repeat_key])?),
     };
     desktop.prepare();
-    let mut bridge = start_bridge(&options.server)?;
+    println!("claude-voice {VERSION}  Connecting...");
+    let mut bridge = start_bridge(&options.server, &options.host)?;
     let input = std::sync::Arc::new(std::sync::Mutex::new(bridge.stdin.take()));
     let (lines, received) = mpsc::channel();
     let output = BufReader::new(bridge.stdout.take().expect("piped"));
@@ -289,7 +300,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
         }
     });
-    println!("claude-voice {VERSION}  Connecting...");
     let sender = std::sync::Arc::clone(&input);
     let send = Box::new(move |message: Value| {
         if let Some(input) = sender.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
@@ -404,6 +414,7 @@ mod tests {
         assert!(newer("1.10.0", "1.9.0"));
         assert!(!newer("1.9.0", "1.9.0") && !newer("", "1.9.0"));
         assert!(remote_command("Linux\n").starts_with("claude-voice/bin"));
-        assert!(remote_command("").contains(".exe"));
+        assert!(remote_command("").contains(".exe") && remote_command("windows").contains(".exe"));
+        assert!(remote_command("mac").starts_with("claude-voice/bin"));
     }
 }

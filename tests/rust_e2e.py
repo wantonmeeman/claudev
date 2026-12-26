@@ -81,7 +81,8 @@ try:
     bridge.kill()
     heard.unlink()
     client = subprocess.run([str(built / f"claude-voice{suffix}"), "--testwav", str(wav)]
-                            + (["--server", server] if server else []), env=env,
+                            + (["--server", server] if server else [])
+                            + (["--host", os.environ["HOST_SYSTEM"]] if "HOST_SYSTEM" in os.environ else []), env=env,
                             capture_output=True, text=True, encoding="utf-8", timeout=300)
     print(client.stdout, client.stderr)
     assert "files" in heard.read_bytes().decode().lower(), "the client's words did not reach Claude"

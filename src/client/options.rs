@@ -15,6 +15,8 @@ pub enum Focus {
 pub struct Options {
     /// user@host; empty runs everything on this computer
     pub server: String,
+    /// what the server runs: "windows", "linux" or "mac"; empty asks it over SSH, one more password prompt
+    pub host: String,
     /// press to start and again to send, rather than hold
     pub toggle: bool,
     /// off: words are typed, say "send" to submit
@@ -32,12 +34,13 @@ pub struct Options {
     pub testwav: Option<PathBuf>,
 }
 
-const SETTINGS: [&str; 10] =
-    ["server", "mode", "autosend", "talkkey", "repeatkey", "mutekey", "unmuted", "rate", "volume", "focus"];
+const SETTINGS: [&str; 11] =
+    ["server", "host", "mode", "autosend", "talkkey", "repeatkey", "mutekey", "unmuted", "rate", "volume", "focus"];
 
 fn setting_of(flag: &str) -> Option<&'static str> {
     Some(match flag {
         "--server" | "-s" => "server",
+        "--host" => "host",
         "--mode" | "-m" => "mode",
         "--autosend" | "-a" => "autosend",
         "--talkkey" | "-tk" => "talkkey",
@@ -85,6 +88,7 @@ pub fn parse(args: &[String], config: &str) -> Result<Options, String> {
     };
     Ok(Options {
         server: text("server", ""),
+        host: ["", "windows", "linux", "mac"][one_of("host", "", &["", "windows", "linux", "mac"])?].into(),
         toggle: one_of("mode", "hold", &["hold", "toggle"])? == 1,
         autosend: one_of("autosend", "on", &["on", "off"])? == 0,
         talk_key: text("talkkey", "~"),
@@ -118,6 +122,13 @@ mod tests {
     fn flags_override_config() {
         let options = parse(&args(&["-m", "toggle"]), r#"{"mode": "hold", "talkkey": "F8", "rate": "7"}"#).unwrap();
         assert!(options.toggle && options.talk_key == "F8" && options.rate == 7);
+    }
+
+    #[test]
+    fn the_host_system_can_be_told() {
+        assert_eq!(parse(&[], r#"{"host": "linux"}"#).unwrap().host, "linux");
+        assert_eq!(parse(&[], "{}").unwrap().host, "");
+        assert!(parse(&args(&["--host", "beos"]), "{}").is_err());
     }
 
     #[test]
