@@ -11,7 +11,7 @@ pub fn samples(bytes: &[u8]) -> Option<Vec<f32>> {
         let body = &bytes[at + 8..];
         if &bytes[at..at + 4] == b"data" {
             let data = &body[..size.min(body.len())];
-            return Some(data.chunks_exact(2).map(|s| f32::from(i16::from_le_bytes([s[0], s[1]])) / 32768.0).collect());
+            return Some(data.as_chunks::<2>().0.iter().map(|s| f32::from(i16::from_le_bytes(*s)) / 32768.0).collect());
         }
         at += 8 + size + size % 2; // chunks are padded to an even length
     }

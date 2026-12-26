@@ -44,6 +44,17 @@ mod system {
         Ok(Raw(saved))
     }
 
+    /// Let ANSI colour codes work.
+    pub fn colours() {
+        let mut mode = 0;
+        // SAFETY: a standard handle and a local to write to
+        unsafe {
+            if GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &mut mode) != 0 {
+                SetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), mode | 0x0001 | 0x0004);
+            }
+        }
+    }
+
     /// Pass raw terminal input (VT sequences, Ctrl+C as \x03) to `take` until it says stop.
     pub fn read_keys(mut take: impl FnMut(&str) -> bool) {
         let mut buffer = [0u16; 4096];
@@ -112,3 +123,5 @@ mod system {
 }
 
 pub use system::{Raw, raw, read_keys};
+#[cfg(windows)]
+pub use system::colours;

@@ -1,6 +1,8 @@
 """The Rust claudev and bridge together, with a stand-in for Claude: a recording in, a reply out.
 
     python tests/rust_e2e.py <folder with the built programs> <recording.wav>
+
+With SERVER=user@host set, the client reaches the bridge over SSH, as installed in ~/claude-voice there.
 """
 import base64
 import json
@@ -23,7 +25,9 @@ built, wav = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
 suffix = ".exe" if WINDOWS else ""
 temp = Path(tempfile.mkdtemp())
 shutil.copy(built / "examples" / f"fake_claude{suffix}", temp / f"claude{suffix}")
-heard, run = temp / "heard", temp / "run"
+heard = temp / "heard"
+server = os.environ.get("SERVER")
+run = Path.home() / ".claude-voice" if server else temp / "run"  # over SSH the bridge uses the default
 env = dict(os.environ, CLAUDEV_RUN=str(run), HEARD=str(heard), PATH=f"{temp}{os.pathsep}{os.environ['PATH']}")
 screen = []
 
@@ -74,6 +78,14 @@ try:
     assert {"type": "say", "text": "I heard you."} in got, "the reply did not come back"
     send(type="text", text="Terminal status.")
     assert until("say")["text"] == "You are on terminal 1, build. Open: terminal 1, build."
+    bridge.kill()
+    heard.unlink()
+    client = subprocess.run([str(built / f"claude-voice{suffix}"), "--testwav", str(wav)]
+                            + (["--server", server] if server else []), env=env,
+                            capture_output=True, text=True, encoding="utf-8", timeout=300)
+    print(client.stdout, client.stderr)
+    assert "files" in heard.read_bytes().decode().lower(), "the client's words did not reach Claude"
+    assert "Claude: I heard you." in client.stdout, "the client did not get the reply"
     claudev.terminate(force=True)
     print("PASSED")
 finally:

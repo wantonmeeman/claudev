@@ -213,7 +213,7 @@ impl Terminals {
         }
         self.scan();
         let mut state = self.state();
-        let Some(mut path) = state.target() else {
+        let Some(path) = state.target() else {
             (self.emit)("error", "No Claude terminal is open. Start one with claudev.");
             return;
         };
@@ -238,7 +238,7 @@ impl Terminals {
             (self.emit)("say", &format!("You are on {on}. Open: {}.", names.join("; ")));
             return;
         }
-        let link = state.links.get_mut(&mut path).expect("target exists");
+        let link = state.links.get_mut(&path).expect("target exists");
         match command {
             Some(Command::Prompt(prompt)) => link.send(json!({"op": "type", "text": prompt, "submit": autosend})),
             Some(Command::Interrupt) => {

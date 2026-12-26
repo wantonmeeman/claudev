@@ -1,8 +1,10 @@
 //! claudev: talk to Claude Code from anywhere, and hear it answer.
 pub mod asr;
 pub mod bridge;
+pub mod client;
 pub mod commands;
 pub mod console;
+pub mod doctor;
 pub mod hooks;
 pub mod host;
 pub mod models;
