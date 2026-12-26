@@ -61,7 +61,7 @@ try:
     def until(kind):
         while True:
             line = bridge.stdout.readline()
-            assert line, "the bridge stopped"
+            assert line, f"the bridge stopped with exit code {bridge.wait()} (negative: killed by that signal)"
             got.append(json.loads(line))
             print(line, end="")
             if got[-1]["type"] == kind:
