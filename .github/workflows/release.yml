@@ -146,6 +146,7 @@ jobs:
   # Two different systems: a Mac talking to Linux. Only an Intel Mac runner can run a Linux container.
   mac-to-linux:
     needs: build
+    if: ${{ !cancelled() }}  # it uses only the Linux download, so a missing Apple-chip runner need not stop it
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
