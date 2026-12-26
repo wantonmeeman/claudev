@@ -80,7 +80,7 @@ if ($setup -eq "one") {
         $remote = if ($system -in "Linux", "Darwin") { "claude-voice/bin/claude-voice doctor host" }
                   else { ".\claude-voice\bin\claude-voice.exe doctor host" }
         cmd /c "ssh -o BatchMode=yes $server $remote"
-        if ($LASTEXITCODE) { Write-Host "  Run this installer on $server too, and choose 2." }
+        if ($LASTEXITCODE) { Write-Host "  Fix what is MISSING on $server. If claudev is not there yet, run this installer on it and choose 2." }
     } else {
         Write-Host "  SSH could not log in without a password. Set up a key once:"
         Write-Host "      ssh-keygen -t ed25519      (press Enter at each question; skip if you have a key)"

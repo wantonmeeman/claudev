@@ -103,7 +103,7 @@ desktop)
             Linux|Darwin) remote="claude-voice/bin/claude-voice doctor host" ;;
             *) remote='.\claude-voice\bin\claude-voice.exe doctor host' ;;
         esac
-        ssh -o BatchMode=yes "$server" "$remote" || echo "  Run this installer on $server too, and choose 2."
+        ssh -o BatchMode=yes "$server" "$remote" || echo "  Fix what is MISSING on $server. If claudev is not there yet, run this installer on it and choose 2."
     else
         echo "  SSH could not log in without a password. Set up a key once, then run claude-voice:"
         echo "      ssh-keygen -t ed25519        (press Enter at each question; skip if you have a key)"
