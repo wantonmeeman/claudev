@@ -1,7 +1,13 @@
 //! claudev: talk to Claude Code from anywhere, and hear it answer.
 pub mod asr;
+pub mod bridge;
 pub mod commands;
+pub mod console;
+pub mod hooks;
+pub mod host;
+pub mod models;
 pub mod speech;
+pub mod terminals;
 pub mod titles;
 pub mod wav;
 
