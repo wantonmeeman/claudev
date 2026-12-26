@@ -38,6 +38,11 @@ try {
     catch { throw "Could not replace the files. Close claudev and claude-voice, then run this again. ($_)" }
 } finally { Remove-Item -Recurse -Force $temp }
 
+# 1.x put shortcuts to its scripts here; left in place they could be found first
+foreach ($old in "$HOME\.local\bin\claudev.cmd", "$HOME\.local\bin\claude-voice.cmd") {
+    if ((Test-Path $old) -and (Select-String -Path $old -Pattern "term\.py|claude-voice\.ps1" -Quiet)) { Remove-Item $old }
+}
+
 $path = [Environment]::GetEnvironmentVariable("Path", "User")
 if (($path -split ";") -notcontains $bin) {
     [Environment]::SetEnvironmentVariable("Path", "$bin;$path", "User")

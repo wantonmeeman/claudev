@@ -7,4 +7,4 @@ about: Something did not work
 
 **Setup:** one computer or two, and the operating system of each
 
-**Output of `doctor.py`** (remove anything private)
+**Output of `claude-voice doctor`** (remove anything private)

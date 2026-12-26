@@ -13,7 +13,6 @@ pub mod terminals;
 pub mod titles;
 pub mod wav;
 
-/// Keep in step with `$version` in claude-voice.ps1 and `VERSION` in terminals.py.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// A regular expression written once in the code, so compiled once.
