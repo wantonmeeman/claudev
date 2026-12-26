@@ -3,7 +3,7 @@
 # otherwise builds from source (needs https://rustup.rs, and libasound2-dev on Linux).
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
-ort=1.22.0
+ort=1.32.0
 case "$(uname -s)-$(uname -m)" in
     Linux-x86_64) runtime=linux-x64; library=libonnxruntime.so ;;
     Linux-aarch64) runtime=linux-aarch64; library=libonnxruntime.so ;;

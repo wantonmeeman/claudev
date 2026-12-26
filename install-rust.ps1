@@ -1,6 +1,6 @@
 # Install the Rust version on Windows. Builds from source (needs https://rustup.rs).
 $ErrorActionPreference = "Stop"
-$ort = "1.22.0"
+$ort = "1.32.0"
 $bin = "$PSScriptRoot\bin"
 New-Item -ItemType Directory -Force $bin | Out-Null
 if (-not (Test-Path "$bin\onnxruntime.dll")) {
