@@ -147,7 +147,7 @@ impl Recording {
 /// A short tone as a WAV file. The silence first gives sleeping speakers time to wake, which the
 /// system's Beep does not, so it could go unheard.
 fn tone(pitch: u32) -> Vec<u8> {
-    let (lead, length) = (16_000 * 60 / 1000, 16_000 * 90 / 1000);
+    let (lead, length) = (16_000_usize * 60 / 1000, 16_000_usize * 90 / 1000);
     let pcm: Vec<u8> = (0..lead + length).flat_map(|i| {
         let at = i.saturating_sub(lead) as f64;
         let fade = (at.min((lead + length - i) as f64) / 80.0).min(1.0); // 5 ms, so it does not click
