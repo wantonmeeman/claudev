@@ -1,7 +1,7 @@
 //! Host half of claudev voice. Started by the desktop client, over SSH or directly.
 //!
 //! stdin,  one JSON object per line: {"type":"audio","wav":<base64>} | {"type":"text","text":..} | {"type":"interrupt"}
-//! stdout, one JSON object per line: {"type":"ready"|"heard"|"say"|"alert"|"focus"|"done"|"error", "text":..}
+//! stdout, one JSON object per line: {"type":"setup"|"ready"|"heard"|"say"|"alert"|"focus"|"done"|"error", "text":..}
 use crate::asr::Recognizer;
 use crate::commands::{as_sent, heard_parts, remove_fillers};
 use crate::terminals::{Terminals, private_dir, run_dir};
@@ -67,7 +67,10 @@ fn one(line: &str, recognizer: &mut Recognizer, terminals: &Arc<Terminals>) -> R
 /// Serve the desktop until it disconnects.
 pub fn run() -> Result<(), String> {
     private_dir(&run_dir()).map_err(|e| e.to_string())?;
-    let (model, detector) = models::speech()?;
+    // the desktop shows these; over SSH they are the only sign that something is happening
+    let setup = |text: &str| say("setup", text);
+    let (model, detector) = models::speech(&setup)?;
+    setup("Loading the speech model...");
     let mut recognizer = Recognizer::load(&models::runtime()?, &model, &detector)?;
     let terminals = Terminals::new(run_dir(), Arc::new(say));
     terminals.scan();

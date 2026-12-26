@@ -160,6 +160,8 @@ impl<D: Desktop> Client<D> {
         let kind = message["type"].as_str().unwrap_or_default();
         let text = message["text"].as_str().unwrap_or_default();
         match kind {
+            // first-time download and loading, before "ready"
+            "setup" => println!("{text}"),
             "ready" => {
                 let how = if self.options.toggle { "Press {} to start, again to send" } else { "Hold {} to talk" };
                 println!("Ready. {}, {} to repeat, {} to turn reading on and off. Reading is {}. Ctrl+C quits.",
@@ -224,9 +226,9 @@ impl<D: Desktop> Client<D> {
 
 fn update_command() -> &'static str {
     if cfg!(windows) {
-        r"powershell -ExecutionPolicy Bypass -File $HOME\claude-voice\install.ps1"
+        "irm https://github.com/wantonmeeman/claudev/releases/latest/download/get.ps1 | iex"
     } else {
-        "git -C ~/claude-voice pull && sh ~/claude-voice/install.sh"
+        "curl -fsSL https://github.com/wantonmeeman/claudev/releases/latest/download/get.sh | sh"
     }
 }
 

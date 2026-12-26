@@ -38,6 +38,10 @@ fn checks() -> [(&'static str, &'static str, Vec<Check>); 2] {
         (models::runtime().is_ok(), "ONNX Runtime", "run the installer"),
         (hooks_reach_us(), "replies can reach claudev", "allow connections to 127.0.0.1"),
     ];
+    let download = models::missing() / 1_000_000;
+    if download > 0 {
+        println!("The speech model ({download} MB) is downloaded on first use.");
+    }
     #[allow(unused_mut)]
     let mut talk = vec![(microphones() > 0, "microphone", "set a default recording device")];
     #[cfg(target_os = "linux")]

@@ -1,0 +1,160 @@
+# Builds the downloads. A tag such as v2.0.0 publishes them; a push to the rust branch only builds and tries them.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+    branches: [rust]
+permissions:
+  contents: read
+env:
+  ORT: "1.32.0"
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: claudev-windows-x64.zip, ort: win-x64 }
+          # an older Ubuntu, so the program also starts on older systems
+          - { os: ubuntu-22.04, name: claudev-linux-x64.tar.gz, ort: linux-x64 }
+          - { os: ubuntu-22.04-arm, name: claudev-linux-arm64.tar.gz, ort: linux-aarch64 }
+          - { os: macos-latest, name: claudev-macos-arm64.tar.gz, ort: osx-arm64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag must match the version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -q -y libasound2-dev
+      - name: Build
+        shell: bash
+        env:
+          # Windows: no separate Visual C++ runtime needed by our own programs
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
+        run: cargo build --release --locked --bins
+      - name: Package (Linux, macOS)
+        if: runner.os != 'Windows'
+        run: |
+          base=onnxruntime-${{ matrix.ort }}-$ORT
+          curl -fsSL "https://github.com/microsoft/onnxruntime/releases/download/v$ORT/$base.tgz" | tar -xz
+          mkdir package
+          if [ "$RUNNER_OS" = macOS ]; then lib=libonnxruntime.dylib; else lib=libonnxruntime.so; fi
+          cp "$base/lib/$lib" "package/$lib"
+          cp target/release/claudev target/release/claude-voice LICENSE package/
+          cp "$base/LICENSE" package/onnxruntime.LICENSE
+          tar -czf "${{ matrix.name }}" -C package .
+          shasum -a 256 "${{ matrix.name }}" > "${{ matrix.name }}.sha256"
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ProgressPreference = "SilentlyContinue"
+          $base = "onnxruntime-${{ matrix.ort }}-$env:ORT"
+          Invoke-WebRequest "https://github.com/microsoft/onnxruntime/releases/download/v$env:ORT/$base.zip" -OutFile ort.zip -UseBasicParsing
+          Expand-Archive ort.zip .
+          New-Item -ItemType Directory package | Out-Null
+          Copy-Item "$base\lib\onnxruntime.dll", target\release\claudev.exe, target\release\claude-voice.exe, LICENSE package
+          Copy-Item "$base\LICENSE" package\onnxruntime.LICENSE
+          # ONNX Runtime needs the Visual C++ runtime, which a fresh Windows may not have
+          foreach ($dll in "msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
+              Copy-Item "$env:SystemRoot\System32\$dll" package
+          }
+          Compress-Archive package\* "${{ matrix.name }}"
+          "$((Get-FileHash '${{ matrix.name }}' -Algorithm SHA256).Hash.ToLower())  ${{ matrix.name }}" | Set-Content "${{ matrix.name }}.sha256" -Encoding Ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            ${{ matrix.name }}
+            ${{ matrix.name }}.sha256
+
+  # A fresh computer: nothing built here, only what a user would download.
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, ubuntu-22.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloads
+          merge-multiple: true
+      - name: Install, then talk (Linux, macOS)
+        if: runner.os != 'Windows'
+        run: |
+          CLAUDEV_SETUP=one CLAUDEV_FROM="$PWD/downloads" sh get.sh
+          if [ "$RUNNER_OS" = macOS ]; then
+            say -o spoken.wav --data-format=LEI16@16000 "Please list the files in this folder."
+          else
+            sudo apt-get update -q && sudo apt-get install -q -y espeak-ng
+            espeak-ng -s 140 -w spoken22.wav "Please list the files in this folder."
+            python3 - <<'PY'
+          import array, wave
+          with wave.open("spoken22.wav") as source:
+              rate, audio = source.getframerate(), array.array("h", source.readframes(source.getnframes()))
+          step = rate / 16000
+          out = array.array("h", (audio[min(int(i * step), len(audio) - 1)] for i in range(int(len(audio) / step))))
+          with wave.open("spoken.wav", "wb") as target:
+              target.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+              target.writeframes(out.tobytes())
+          PY
+          fi
+          ~/.local/bin/claude-voice --testwav spoken.wav | tee talk.txt
+          grep -q "First-time setup: downloading" talk.txt
+          grep -q "100% of" talk.txt
+          grep -qi "You:.*files" talk.txt
+          ~/.local/bin/claude-voice --testwav spoken.wav | tee again.txt
+          ! grep -q "First-time setup" again.txt
+      - name: Two computers, over SSH (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get install -q -y openssh-server && sudo systemctl start ssh
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh && chmod 755 ~
+          ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/id_ed25519
+          cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
+          ssh-keyscan localhost >> ~/.ssh/known_hosts
+          export CLAUDEV_FROM="$PWD/downloads"
+          CLAUDEV_SETUP=host sh get.sh | tee host.txt
+          grep -q "choose 3" host.txt
+          CLAUDEV_SETUP=desktop CLAUDEV_SERVER="$USER@localhost" sh get.sh | tee desktop.txt
+          grep -q "SSH works without a password" desktop.txt
+          grep -q '"server"' ~/claude-voice/config.json
+          ~/.local/bin/claude-voice --testwav spoken.wav | tee remote.txt   # no flags: config.json says where
+          grep -qi "You:.*files" remote.txt
+      - name: Install, then talk (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $env:CLAUDEV_FROM = "$pwd\downloads"
+          $env:CLAUDEV_SETUP = "one"
+          .\get.ps1
+          Add-Type -AssemblyName System.Speech
+          $format = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
+          $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $voice.SetOutputToWaveFile("$pwd\spoken.wav", $format)
+          $voice.Speak("Please list the files in this folder.")
+          $voice.Dispose()
+          $said = & "$HOME\claude-voice\bin\claude-voice.exe" --testwav spoken.wav | Out-String
+          $said
+          if ($said -notmatch "First-time setup: downloading" -or $said -notmatch "You:.*files") { exit 1 }
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: try
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloads
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" downloads/* get.sh get.ps1 --title "claudev ${GITHUB_REF_NAME#v}" --generate-notes
