@@ -1,4 +1,4 @@
-"""`python doctor.py`: check what claudev needs and say how to fix what is missing."""
+"""`python doctor.py [host|client]`: check what claudev needs and say how to fix what is missing."""
 import json
 import shutil
 import sys
@@ -58,15 +58,18 @@ def checks():
     return {"To run Claude here": host, "To talk from here": talk}
 
 
-def main():
-    failed = 0
-    for title, group in checks().items():
+def main(roles=()):
+    """With no role, succeed if this computer can do either job: a server needs no microphone."""
+    ready = []
+    for role, (title, group) in zip(("host", "client"), checks().items(), strict=True):
+        if roles and role not in roles:
+            continue
         print(title)
         for passed, name, fix in group:
-            failed += not passed
             print(f"  {'ok     ' if passed else 'MISSING'} {name}" + ("" if passed else f": {fix}"))
-    return 1 if failed else 0
+        ready.append(all(passed for passed, _, _ in group))
+    return 0 if (all if roles else any)(ready) else 1
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

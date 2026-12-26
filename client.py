@@ -21,6 +21,9 @@ RATE = 16000
 LONGEST = 120 * RATE * 2  # bytes: two minutes
 DEFAULTS = {"server": "", "mode": "hold", "autosend": "on", "talkkey": "~", "repeatkey": "PageUp",
             "mutekey": "PageDown", "unmuted": False, "rate": 5, "volume": 5, "focus": "off"}
+KEY_NAMES = {"ctrl", "shift", "alt", "cmd", "space", "tab", "enter", "esc", "backspace", "insert", "delete", "home",
+             "end", "page_up", "page_down", "up", "down", "left", "right", "caps_lock", "num_lock", "scroll_lock",
+             "pause", "print_screen", "menu", *(f"f{number}" for number in range(1, 21))}
 
 
 def settings(argv, config):
@@ -40,7 +43,25 @@ def settings(argv, config):
     parser.add_argument("-v", "--volume", type=int, choices=range(1, 11))
     parser.add_argument("--testwav", help="send this WAV, print the reply, exit")
     flags = {name: value for name, value in vars(parser.parse_args(argv)).items() if value is not None}
-    return argparse.Namespace(**{**DEFAULTS, "testwav": None, **config, **flags})
+    options = argparse.Namespace(**{**DEFAULTS, "testwav": None, **config, **flags})
+    check(options)
+    return options
+
+
+def check(options):
+    """config.json skips the checks argparse makes on flags, so check the result of both."""
+    for name, allowed in (("mode", ("hold", "toggle")), ("autosend", ("on", "off"))):
+        if getattr(options, name) not in allowed:
+            raise SystemExit(f"{name} takes {' or '.join(allowed)}, not {getattr(options, name)!r}")
+    for name in ("rate", "volume"):
+        value = str(getattr(options, name))
+        if value not in [str(number) for number in range(1, 11)]:
+            raise SystemExit(f"{name} takes a number from 1 to 10, not {value!r}")
+        setattr(options, name, int(value))
+    for name in ("talkkey", "repeatkey", "mutekey"):
+        for key in keys_of(str(getattr(options, name))):
+            if len(key) != 1 and key not in KEY_NAMES:
+                raise SystemExit(f"{name}: unknown key {key!r}. Use a character, or a name such as F8, PageUp or Ctrl.")
 
 
 def keys_of(binding):
@@ -220,12 +241,12 @@ class Client:
             return
         self.recording = False
         pcm = self.microphone.stop()
+        if len(pcm) > 10000:  # under about 0.3 s is an accidental tap. Sent before the beep, which takes time
+            self.send_audio(to_wav(pcm))
         self.microphone.beep(520)
         for part in self.held:
             self.say(part)
         self.held.clear()
-        if len(pcm) > 10000:  # under about 0.3 s is an accidental tap
-            self.send_audio(to_wav(pcm))
 
     def send_audio(self, wav):
         self.send({"type": "audio", "autosend": self.options.autosend == "on",

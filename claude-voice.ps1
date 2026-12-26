@@ -328,11 +328,11 @@ try {
             } elseif ($recording -and $(if ($Mode -eq "hold") { -not $down } else { $pressed })) {
                 $recording = $false
                 $wav = [Voice]::StopRecording()
+                # Send before the beep, which takes time. Under ~0.3 s is an accidental tap.
+                if ($wav.Length -gt 10000) { Send-Bridge @{ type = "audio"; autosend = ($autosend -eq "on"); wav = [Convert]::ToBase64String($wav) } }
                 [Console]::Beep(520, 90)
                 foreach ($part in $held) { Say $part }
                 $held.Clear()
-                # under ~0.3 s is an accidental tap
-                if ($wav.Length -gt 10000) { Send-Bridge @{ type = "audio"; autosend = ($autosend -eq "on"); wav = [Convert]::ToBase64String($wav) } }
             }
 
             $muteNow = Test-Down $mute

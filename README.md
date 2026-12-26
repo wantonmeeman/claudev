@@ -111,7 +111,7 @@ On Linux and macOS, `--focus` does nothing and keys can't be mouse buttons.
 | `--repeatkey` | `-rk` | PageUp | same form |
 | `--mutekey` | `-mk` | PageDown | same form |
 | `--focus` | `-f` | tab | on "switch to": `tab` selects the Windows Terminal tab and keeps focus on your application, `window` also brings it forward, `off` |
-| `--server` | `-s` | from config.json | if the laptop's address changes |
+| `--server` | `-s` | from config.json | if the host's address changes |
 
 The application in front receives the hotkeys too, so choose keys it does not use.
 
@@ -144,14 +144,14 @@ Only include what you want to change.
 
 ## Troubleshooting
 
-Run the check first: `.venv\Scripts\python doctor.py` on Windows, `.venv/bin/python doctor.py` elsewhere.
+Run the check first: `.venv\Scripts\python doctor.py` on Windows, `.venv/bin/python doctor.py` elsewhere. Add `host` or `client` to check one side.
 
 | Problem | Fix |
 |---------|-----|
 | "No Claude terminal is open" | start Claude with `claudev` |
 | Keys do nothing in the full-screen application | it runs as administrator: run the script as administrator |
-| "No microphone" | set a default recording device in Windows |
-| "Voice connection lost" | check SSH to the laptop, then run the script again |
+| "No microphone" | set a default recording device |
+| "Voice connection lost" | check SSH to the host, then start the voice client again |
 
 ## Caution
 

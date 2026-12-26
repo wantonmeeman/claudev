@@ -22,6 +22,12 @@ class Client_(unittest.TestCase):
         self.assertEqual(keys_of("Ctrl+PageUp"), {"ctrl", "page_up"})
         self.assertEqual(keys_of("~"), {"`"})
 
+    def test_bad_settings_are_refused(self):
+        for config in ({"mode": "tap"}, {"rate": 11}, {"volume": "loud"}, {"talkkey": "F88x"}):
+            with self.assertRaises(SystemExit, msg=config):
+                settings([], config)
+        self.assertEqual(settings([], {"rate": "7", "talkkey": "Ctrl+F8"}).rate, 7)
+
     def test_newer_host(self):
         self.assertTrue(newer("1.10.0", "1.9.0"))
         for theirs in ("1.9.0", "1.8.5", None):
