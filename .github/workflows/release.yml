@@ -172,8 +172,13 @@ jobs:
             echo "root:correct-horse-battery" | chpasswd
             /usr/sbin/sshd'
           docker exec -d linux python3 /root/src/tests/fake_host.py /root/claude-voice/bin/claudev /root/heard
-          sleep 5
-          ssh-keyscan -p 2222 localhost >> ~/.ssh/known_hosts
+          # the port into the container can take a while to open
+          for attempt in $(seq 1 30); do
+            ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new ssh://root@localhost:2222 true && exit 0
+            sleep 5
+          done
+          docker ps -a; docker exec linux bash -c 'ps aux; sshd -t' || true
+          ssh -v -o BatchMode=yes ssh://root@localhost:2222 true
       - name: The Mac talks to it
         run: |
           cargo build --release --bin claude-voice
