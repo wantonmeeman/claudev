@@ -8,6 +8,7 @@ Rewritten in Rust. No Python, PowerShell script or build tools to install.
 - One client program for Windows, Linux and macOS.
 - Says when it is downloading the speech model, and checks the download.
 - SSH with a password works.
+- Default keys are now F1 (talk), F2 (repeat) and F3 (reading on and off).
 - Replaces 1.x: run the installer again on each computer.
 
 ## 1.5.0

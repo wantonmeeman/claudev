@@ -33,7 +33,7 @@ With two computers, run it on both, the Claude side first. SSH with a password w
 
 1. Run `claudev` instead of `claude`. It takes the same arguments (`claudev --resume`), except `--settings`.
 2. Run `claude-voice` in a second terminal, on the computer you talk from. Wait for "Ready".
-3. Hold `~`, speak, release. Tap PageDown to have replies read aloud.
+3. Hold F1, speak, release. Tap F3 to have replies read aloud.
 
 The first start downloads the speech model (648 MB) on the computer running Claude, and shows its progress.
 
@@ -53,15 +53,17 @@ Linux also needs `libasound2` (on every computer), and `espeak-ng` where you tal
 
 | Key | Action |
 |-----|--------|
-| ~ | talk. Default: hold, release to send. With `--mode toggle`: press to start, press again to send |
-| PageUp | repeat the last thing read |
-| PageDown | turn reading aloud on and off (starts off) |
+| F1 | talk. Default: hold, release to send. With `--mode toggle`: press to start, press again to send |
+| F2 | repeat the last thing read |
+| F3 | turn reading aloud on and off (starts off) |
 | Ctrl+C | quit (in the voice window only) |
+
+On a Mac and many laptops, hold Fn as well to get F1 to F3. To use other keys, see [Options](#options); for example `"talkkey": "~"`.
 
 ## Behaviour
 
 - High tone: recording. Low tone: stopped. Taps under 0.3 s are ignored; the limit is 2 minutes.
-- Pressing ~ cuts off speech. Anything that arrives while you talk is read after you release.
+- Pressing the talk key cuts off speech. Anything that arrives while you talk is read after you release.
 - Words are typed into the terminal and submitted, including any half-typed line already there.
 - A reply is read when Claude finishes it, not while it is being written.
 - Tables are read row by row (first 12). Code over 2 lines is skipped. Links and paths are shortened.
@@ -92,9 +94,9 @@ Each `claudev` gets a number, shown with its name in the tab title. The name is 
 | `--unmuted` | `-u` | | start with reading on |
 | `--volume` | `-v` | 5 | speech volume, 1 to 10 (not the tones) |
 | `--rate` | `-r` | 5 | speech speed, 1 to 10 |
-| `--talkkey` | `-tk` | ~ | a key or combination, e.g. `Ctrl+1`; on Windows also `XButton1` (mouse back) |
-| `--repeatkey` | `-rk` | PageUp | same form |
-| `--mutekey` | `-mk` | PageDown | same form |
+| `--talkkey` | `-tk` | F1 | a key or combination, e.g. `Ctrl+1`; on Windows also `XButton1` (mouse back) |
+| `--repeatkey` | `-rk` | F2 | same form |
+| `--mutekey` | `-mk` | F3 | same form |
 | `--focus` | `-f` | tab | Windows Terminal only, on "switch to": `tab` selects the tab and keeps focus on your application, `window` also brings it forward, `off` |
 | `--server` | `-s` | | `user@host` of the computer running Claude; leave out for this computer |
 | `--host` | | | what that computer runs: `windows`, `linux` or `mac`. Saves one connection, and one password prompt |
@@ -108,7 +110,7 @@ Put it in the `claude-voice` folder in your home folder to change the defaults. 
     {
       "server": "user@host",
       "host": "linux",
-      "talkkey": "~",
+      "talkkey": "F1",
       "mode": "hold",
       "autosend": "on",
       "unmuted": false,
@@ -120,7 +122,7 @@ Put it in the `claude-voice` folder in your home folder to change the defaults. 
 ## Known limits
 
 - Replies from `claudev attach` are not read: the background session was not started by `claudev`. Use `claudev --resume`.
-- The focused window also receives the hotkeys, so `~` types a backtick if your terminal has focus.
+- The focused window also receives the hotkeys, so whatever F1 to F3 do there (often help and find) happens too.
 - "switch to two" is sometimes heard as "switch the terminal too", which goes to Claude. Names are heard more reliably.
 - The word "correction" always deletes what came before it, even when you meant it as an ordinary word.
 - Switching tabs takes focus from a full-screen application for about 15 ms; some may react. `--focus off` avoids it.
@@ -143,7 +145,7 @@ Spoken words are typed into Claude Code. If you bypass permission prompts, a mis
 
 ## Upgrading from 1.x
 
-Close `claudev` and `claude-voice`, then run the installer above on each computer. It removes the old shortcuts and keeps your `config.json`. The `claude-voice.ps1`, `.bat` and Python files from 1.x are no longer used and can be deleted.
+Close `claudev` and `claude-voice`, then run the installer above on each computer. It removes the old shortcuts and keeps your `config.json`. The default keys changed from `~`, PageUp and PageDown to F1, F2 and F3; to keep the old ones, set `talkkey`, `repeatkey` and `mutekey` there. The `claude-voice.ps1`, `.bat` and Python files from 1.x are no longer used and can be deleted.
 
 ## Building from source
 
