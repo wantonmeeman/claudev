@@ -122,13 +122,15 @@ jobs:
               target.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
               target.writeframes(out.tobytes())
           PY
-          SERVER=localhost python tests/rust_e2e.py target/release spoken16.wav
+          ~/.local/bin/claude-voice doctor host
+          # ORT_DYLIB_PATH is for the copy run here; the one SSH starts finds the library beside itself
+          ORT_DYLIB_PATH="$PWD/bin/libonnxruntime.so" SERVER=localhost python tests/rust_e2e.py target/release spoken16.wav
       - name: Talk on one Mac
         if: runner.os == 'macOS'
         run: |
           say -o spoken.wav --data-format=LEI16@16000 "Please list the files in this folder."
           ORT_DYLIB_PATH="$PWD/bin/libonnxruntime.dylib" python tests/rust_e2e.py target/release spoken.wav
-          bin/claude-voice doctor host
+          ~/.local/bin/claude-voice doctor host
       - name: Talk on one Windows computer
         if: runner.os == 'Windows'
         shell: powershell

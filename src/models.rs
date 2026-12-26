@@ -50,7 +50,7 @@ pub fn runtime() -> Result<PathBuf, String> {
     } else {
         "libonnxruntime.so"
     };
-    let beside = || Some(std::env::current_exe().ok()?.parent()?.join(name));
+    let beside = || Some(crate::console::program_dir()?.join(name));
     std::env::var_os("ORT_DYLIB_PATH").map(PathBuf::from).or_else(beside).filter(|path| path.exists())
         .ok_or_else(|| format!("{name} is missing: run the installer again"))
 }

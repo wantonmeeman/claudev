@@ -100,8 +100,8 @@ pub fn parse(args: &[String], config: &str) -> Result<Options, String> {
 
 /// config.json sits next to the program, or in the folder above it (bin/ inside claude-voice).
 pub fn load(args: &[String]) -> Result<Options, String> {
-    let program = std::env::current_exe().map_err(|e| e.to_string())?;
-    let config = program.ancestors().skip(1).take(2).map(|dir| dir.join("config.json"))
+    let program = crate::console::program_dir().ok_or("cannot tell where this program is")?;
+    let config = program.ancestors().take(2).map(|dir| dir.join("config.json"))
         .find_map(|path| std::fs::read_to_string(path).ok());
     parse(args, config.as_deref().unwrap_or("{}"))
 }

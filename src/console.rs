@@ -5,6 +5,13 @@ pub fn on_path(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?).map(|dir| dir.join(name)).find(|path| path.is_file())
 }
 
+/// The folder this program really lives in, even when started through a shortcut link.
+pub fn program_dir() -> Option<PathBuf> {
+    let program = std::env::current_exe().ok()?;
+    let real = if cfg!(unix) { program.canonicalize().ok()? } else { program };
+    Some(real.parent()?.to_path_buf())
+}
+
 pub fn size() -> (u16, u16) {
     terminal_size::terminal_size().map_or((120, 30), |(w, h)| (w.0, h.0))
 }
